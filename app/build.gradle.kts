@@ -12,8 +12,23 @@ android {
         applicationId = "com.watchguard.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2-connect"
+        versionCode = 3
+        versionName = "0.3"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("watchguard-release.jks")
+            storePassword = System.getenv("WATCHGUARD_KEYSTORE_PASSWORD")
+            keyAlias = "watchguard"
+            keyPassword = System.getenv("WATCHGUARD_KEYSTORE_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     compileOptions {

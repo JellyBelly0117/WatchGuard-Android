@@ -10,8 +10,6 @@ object BluetoothPolicy {
     private const val SYNC_UNTIL = "sync_window_until"
     private const val OTP_KEYS = "active_otp_keys"
     private const val AUTOMATION_ENABLED = "bluetooth_automation_enabled"
-    private const val FAILURE_LOCKOUT = "bluetooth_failure_lockout"
-    private const val PENDING_STATE = "pending_bluetooth_state"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -105,17 +103,10 @@ object BluetoothPolicy {
         val settings = prefs(context)
 
         if (!settings.getBoolean(AUTOMATION_ENABLED, false)) {
-            settings.edit()
-                .remove(PENDING_STATE)
-                .apply()
             return
         }
 
-        if (settings.getBoolean(FAILURE_LOCKOUT, false)) {
-            return
-        }
-
-        WatchGuardAccessibilityService.requestBluetoothState(
+        BluetoothUserPrompt.showPrompt(
             context,
             shouldBluetoothBeOn(context)
         )

@@ -10,12 +10,11 @@ object BluetoothPolicy {
     private const val SYNC_UNTIL = "sync_window_until"
     private const val OTP_KEYS = "active_otp_keys"
     private const val AUTOMATION_ENABLED = "bluetooth_automation_enabled"
+    private const val FAILURE_LOCKOUT = "bluetooth_failure_lockout"
+    private const val PENDING_STATE = "pending_bluetooth_state"
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(
-            PREFS,
-            Context.MODE_PRIVATE
-        )
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun startSyncWindow(context: Context) {
         prefs(context).edit()
@@ -38,13 +37,13 @@ object BluetoothPolicy {
 
     fun addOtp(context: Context, key: String) {
         synchronized(this) {
-            val keys = prefs(context)
-                .getStringSet(OTP_KEYS, emptySet())
+            val settings = prefs(context)
+            val keys = settings.getStringSet(OTP_KEYS, emptySet())
                 ?.toMutableSet() ?: mutableSetOf()
 
             if (!keys.add(key)) return
 
-            prefs(context).edit()
+            settings.edit()
                 .putStringSet(OTP_KEYS, keys)
                 .apply()
         }
@@ -54,13 +53,13 @@ object BluetoothPolicy {
 
     fun removeOtp(context: Context, key: String) {
         synchronized(this) {
-            val keys = prefs(context)
-                .getStringSet(OTP_KEYS, emptySet())
+            val settings = prefs(context)
+            val keys = settings.getStringSet(OTP_KEYS, emptySet())
                 ?.toMutableSet() ?: mutableSetOf()
 
             if (!keys.remove(key)) return
 
-            prefs(context).edit()
+            settings.edit()
                 .putStringSet(OTP_KEYS, keys)
                 .apply()
         }
@@ -69,17 +68,19 @@ object BluetoothPolicy {
     }
 
     fun replaceOtpKeys(context: Context, keys: Set<String>) {
-        val currentKeys = prefs(context)
-            .getStringSet(OTP_KEYS, emptySet())
-            ?.toSet() ?: emptySet()
+        synchronized(this) {
+            val settings = prefs(context)
+            val currentKeys = settings.getStringSet(OTP_KEYS, emptySet())
+                ?.toSet() ?: emptySet()
 
-        val newKeys = keys.toSet()
+            val newKeys = keys.toSet()
 
-        if (currentKeys == newKeys) return
+            if (currentKeys == newKeys) return
 
-        prefs(context).edit()
-            .putStringSet(OTP_KEYS, newKeys)
-            .apply()
+            settings.edit()
+                .putStringSet(OTP_KEYS, newKeys)
+                .apply()
+        }
 
         applyPolicy(context)
     }
@@ -87,18 +88,15 @@ object BluetoothPolicy {
     fun shouldBluetoothBeOn(context: Context): Boolean {
         val settings = prefs(context)
 
-        val automationEnabled =
-            settings.getBoolean(AUTOMATION_ENABLED, false)
-
-        if (!automationEnabled) return false
+        if (!settings.getBoolean(AUTOMATION_ENABLED, false)) {
+            return false
+        }
 
         val syncActive =
-            settings.getLong(SYNC_UNTIL, 0L) >
-                System.currentTimeMillis()
+            settings.getLong(SYNC_UNTIL, 0L) > System.currentTimeMillis()
 
         val otpActive =
-            !settings.getStringSet(OTP_KEYS, emptySet())
-                .isNullOrEmpty()
+            !settings.getStringSet(OTP_KEYS, emptySet()).isNullOrEmpty()
 
         return syncActive || otpActive
     }
@@ -108,25 +106,18 @@ object BluetoothPolicy {
 
         if (!settings.getBoolean(AUTOMATION_ENABLED, false)) {
             settings.edit()
-                .remove("pending_bluetooth_state")
+                .remove(PENDING_STATE)
                 .apply()
             return
         }
 
-        if (
-            settings.getBoolean(
-                "bluetooth_failure_lockout",
-                false
-            )
-        ) {
+        if (settings.getBoolean(FAILURE_LOCKOUT, false)) {
             return
         }
 
-        val desiredState = shouldBluetoothBeOn(context)
-
         WatchGuardAccessibilityService.requestBluetoothState(
             context,
-            desiredState
+            shouldBluetoothBeOn(context)
         )
     }
 }

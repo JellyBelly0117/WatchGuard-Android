@@ -11,6 +11,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
+    private lateinit var automationText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,7 +24,6 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(16), dp(20), dp(24))
         }
 
-        // Account for the Android status bar and safe area.
         layout.setOnApplyWindowInsetsListener { view, insets ->
             view.setPadding(
                 dp(20),
@@ -41,11 +41,15 @@ class MainActivity : Activity() {
 
         statusText = TextView(this).apply {
             textSize = 16f
-            text = "Notification monitoring is not yet connected."
-            setPadding(0, dp(24), 0, dp(24))
+            setPadding(0, dp(20), 0, dp(12))
         }
 
-        val enableButton = Button(this).apply {
+        automationText = TextView(this).apply {
+            textSize = 18f
+            setPadding(0, dp(12), 0, dp(12))
+        }
+
+        val notificationButton = Button(this).apply {
             text = "Enable notification access"
             setOnClickListener {
                 startActivity(
@@ -54,25 +58,50 @@ class MainActivity : Activity() {
             }
         }
 
-        val refreshButton = Button(this).apply {
-            text = "Refresh status"
+        val accessibilityButton = Button(this).apply {
+            text = "Open Accessibility settings"
             setOnClickListener {
+                startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                )
+            }
+        }
+
+        val enableButton = Button(this).apply {
+            text = "Enable Bluetooth automation"
+            setOnClickListener {
+                BluetoothScheduleReceiver.setEnabled(this@MainActivity, true)
                 refreshStatus()
             }
+        }
+
+        val disableButton = Button(this).apply {
+            text = "Disable Bluetooth automation"
+            setOnClickListener {
+                BluetoothScheduleReceiver.setEnabled(this@MainActivity, false)
+                refreshStatus()
+            }
+        }
+
+        val refreshButton = Button(this).apply {
+            text = "Refresh status"
+            setOnClickListener { refreshStatus() }
         }
 
         val bluetoothButton = Button(this).apply {
             text = "Open Bluetooth settings"
             setOnClickListener {
-                startActivity(
-                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                )
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
             }
         }
 
         layout.addView(heading)
         layout.addView(statusText)
+        layout.addView(automationText)
+        layout.addView(notificationButton)
+        layout.addView(accessibilityButton)
         layout.addView(enableButton)
+        layout.addView(disableButton)
         layout.addView(refreshButton)
         layout.addView(bluetoothButton)
 
@@ -88,12 +117,17 @@ class MainActivity : Activity() {
     private fun refreshStatus() {
         val count = WatchGuardNotificationListener.activeNotificationCount
         val otpCount = WatchGuardNotificationListener.possibleOtpCount
+        val enabled = BluetoothScheduleReceiver.isEnabled(this)
 
         statusText.text =
             "Active notifications: $count\n" +
-            "Possible OTP notifications: $otpCount\n\n" +
-            "Notification monitoring status: " +
+            "Possible OTP notifications: $otpCount\n" +
+            "Notification monitoring: " +
             if (WatchGuardNotificationListener.isConnected)
                 "Connected" else "Not connected"
+
+        automationText.text =
+            "Bluetooth automation: " +
+            if (enabled) "Enabled" else "Disabled"
     }
 }

@@ -2,11 +2,15 @@
 package com.watchguard.app
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 class WatchGuardAccessibilityService : AccessibilityService() {
 
@@ -52,7 +56,11 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         requestInProgress = false
-        if (instance === this) instance = null
+
+        if (instance === this) {
+            instance = null
+        }
+
         super.onDestroy()
     }
 
@@ -70,41 +78,174 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         val desired = prefs.getBoolean(PENDING, false)
 
-        // Consume the request before opening Quick Settings.
-        // An unsuccessful attempt will not be retried automatically.
+        // Consume request to prevent repeated attempts.
         prefs.edit().remove(PENDING).apply()
 
         requestInProgress = true
 
-        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        val opened = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+
+        if (!opened) {
+            finishAttempt(
+                false,
+                "Could not open Quick Settings."
+            )
+            return
+        }
 
         handler.postDelayed({
-            try {
-                val root = rootInActiveWindow
-                val tile = root?.let { findBluetoothTile(it) }
-                val current = tile?.let { readBluetoothState(it) }
 
-                if (current != null && current != desired) {
-                    val clickableNode = findClickableParent(tile!!)
+            val root = rootInActiveWindow
+            val tile = root?.let { findBluetoothTile(it) }
 
-                    clickableNode?.performAction(
-                        AccessibilityNodeInfo.ACTION_CLICK
+            if (tile == null) {
+                finishAttempt(
+                    false,
+                    "Bluetooth tile could not be found."
+                )
+                return@postDelayed
+            }
+
+            val current = readBluetoothState(tile)
+
+            if (current == null) {
+                finishAttempt(
+                    false,
+                    "Could not identify Bluetooth's current state."
+                )
+                return@postDelayed
+            }
+
+            if (current == desired) {
+                finishAttempt(
+                    true,
+                    "Bluetooth is already ${stateText(desired)}."
+                )
+                return@postDelayed
+            }
+
+            val clickableNode = findClickableParent(tile)
+
+            if (clickableNode == null) {
+                finishAttempt(
+                    false,
+                    "Bluetooth tile is not clickable."
+                )
+                return@postDelayed
+            }
+
+            val clicked = clickableNode.performAction(
+                AccessibilityNodeInfo.ACTION_CLICK
+            )
+
+            if (!clicked) {
+                finishAttempt(
+                    false,
+                    "Could not interact with the Bluetooth tile."
+                )
+                return@postDelayed
+            }
+
+            handler.postDelayed({
+
+                val updated = rootInActiveWindow
+                    ?.let { findBluetoothTile(it) }
+                    ?.let { readBluetoothState(it) }
+
+                if (updated == desired) {
+                    finishAttempt(
+                        true,
+                        "Bluetooth successfully switched ${stateText(desired)}."
+                    )
+                } else {
+                    finishAttempt(
+                        false,
+                        "Bluetooth state could not be verified. Please check your phone."
                     )
                 }
-            } finally {
-                handler.postDelayed({
-                    performGlobalAction(GLOBAL_ACTION_BACK)
-                    requestInProgress = false
-                }, 1500)
-            }
+
+            }, 2000)
+
         }, 1500)
+    }
+
+    private fun finishAttempt(
+        success: Boolean,
+        message: String
+    ) {
+        handler.removeCallbacksAndMessages(null)
+
+        sendResultNotification(success, message)
+
+        performGlobalAction(GLOBAL_ACTION_BACK)
+
+        requestInProgress = false
+    }
+
+    private fun sendResultNotification(
+        success: Boolean,
+        message: String
+    ) {
+        val channelId = "watchguard_bluetooth_results"
+
+        val manager = getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as NotificationManager
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Bluetooth automation results",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Reports WatchGuard Bluetooth automation results"
+            }
+
+            manager.createNotificationChannel(channel)
+        }
+
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val title = if (success) {
+            "WatchGuard: Bluetooth updated"
+        } else {
+            "WatchGuard: Bluetooth automation failed"
+        }
+
+        val notification = Notification.Builder(
+            this,
+            channelId
+        )
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(
+                Notification.BigTextStyle().bigText(message)
+            )
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(2001, notification)
+    }
+
+    private fun stateText(enabled: Boolean): String {
+        return if (enabled) "ON" else "OFF"
     }
 
     private fun findBluetoothTile(
         node: AccessibilityNodeInfo
     ): AccessibilityNodeInfo? {
+
         val description =
             node.contentDescription?.toString()?.lowercase() ?: ""
+
         val text = node.text?.toString()?.lowercase() ?: ""
 
         if (
@@ -118,6 +259,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val result = findBluetoothTile(child)
+
             if (result != null) return result
         }
 
@@ -127,6 +269,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     private fun findClickableParent(
         node: AccessibilityNodeInfo
     ): AccessibilityNodeInfo? {
+
         var current: AccessibilityNodeInfo? = node
         var levels = 0
 
@@ -145,6 +288,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     private fun readBluetoothState(
         node: AccessibilityNodeInfo
     ): Boolean? {
+
         val state = node.stateDescription
             ?.toString()
             ?.lowercase()

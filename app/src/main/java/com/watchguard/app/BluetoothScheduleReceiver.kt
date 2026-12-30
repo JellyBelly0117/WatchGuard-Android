@@ -11,15 +11,35 @@ import java.util.Calendar
 class BluetoothScheduleReceiver : BroadcastReceiver() {
 
     companion object {
-        const val ACTION_SYNC_ON =
-            "com.watchguard.app.SYNC_ON"
+        const val ACTION_SYNC_ON = "com.watchguard.app.SYNC_ON"
+        const val ACTION_SYNC_OFF = "com.watchguard.app.SYNC_OFF"
 
-        const val ACTION_SYNC_OFF =
-            "com.watchguard.app.SYNC_OFF"
+        private const val PREFS = "watchguard_settings"
+        private const val ENABLED = "bluetooth_automation_enabled"
 
         private val syncHours = listOf(0, 4, 8, 12, 16, 20)
 
+        fun isEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(ENABLED, false)
+
+        fun setEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(ENABLED, enabled)
+                .apply()
+
+            if (enabled) {
+                scheduleNext(context)
+            } else {
+                cancel(context, ACTION_SYNC_ON)
+                cancel(context, ACTION_SYNC_OFF)
+            }
+        }
+
         fun scheduleNext(context: Context) {
+            if (!isEnabled(context)) return
+
             val now = Calendar.getInstance()
             val next = Calendar.getInstance()
 
@@ -41,7 +61,7 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
             schedule(context, ACTION_SYNC_ON, next.timeInMillis)
         }
 
-        fun schedule(
+        private fun schedule(
             context: Context,
             action: String,
             time: Long
@@ -68,18 +88,40 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                     pending
                 )
             } else {
-                alarm.set(
-                    AlarmManager.RTC_WAKEUP,
-                    time,
-                    pending
-                )
+                alarm.set(AlarmManager.RTC_WAKEUP, time, pending)
             }
+        }
+
+        private fun cancel(context: Context, action: String) {
+            val intent = Intent(context, BluetoothScheduleReceiver::class.java)
+                .setAction(action)
+
+            val pending = PendingIntent.getBroadcast(
+                context,
+                if (action == ACTION_SYNC_ON) 100 else 101,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val alarm = context.getSystemService(
+                Context.ALARM_SERVICE
+            ) as AlarmManager
+
+            alarm.cancel(pending)
+            pending.cancel()
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            scheduleNext(context)
+            return
+        }
 
+        if (!isEnabled(context)) return
+
+        when (intent.action) {
             ACTION_SYNC_ON -> {
                 WatchGuardAccessibilityService.instance
                     ?.requestBluetoothState(true)
@@ -94,16 +136,10 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
             }
 
             ACTION_SYNC_OFF -> {
-                if (
-                    WatchGuardNotificationListener.possibleOtpCount == 0
-                ) {
+                if (WatchGuardNotificationListener.possibleOtpCount == 0) {
                     WatchGuardAccessibilityService.instance
                         ?.requestBluetoothState(false)
                 }
-            }
-
-            Intent.ACTION_BOOT_COMPLETED -> {
-                scheduleNext(context)
             }
         }
     }

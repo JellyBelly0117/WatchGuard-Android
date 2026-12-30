@@ -41,17 +41,19 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 scheduleNext(context)
                 BluetoothPolicy.applyPolicy(context)
             } else {
+                // Cancel scheduled operations.
                 cancel(context, ACTION_SYNC_ON)
                 cancel(context, ACTION_SYNC_OFF)
 
+                // Clear active sync and pending requests.
                 settings.edit()
                     .putLong("sync_window_until", 0L)
                     .remove("pending_bluetooth_state")
                     .apply()
 
-                // Stop future policy activity.
-                // The emergency stop does not guarantee
-                // that Bluetooth itself will switch OFF.
+                // Cancel any Accessibility operation already running.
+                WatchGuardAccessibilityService
+                    .stopActiveOperation(context)
             }
         }
 

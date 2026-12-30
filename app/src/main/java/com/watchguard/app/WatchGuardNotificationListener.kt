@@ -16,14 +16,12 @@ class WatchGuardNotificationListener : NotificationListenerService() {
 
         @Volatile
         var possibleOtpCount = 0
-
-        private val possibleOtpKeys = mutableSetOf<String>()
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         isConnected = true
-        refreshCounts()
+        refreshNotifications()
     }
 
     override fun onListenerDisconnected() {
@@ -33,30 +31,33 @@ class WatchGuardNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (isPossibleOtp(sbn.notification.extras)) {
-            synchronized(possibleOtpKeys) {
-                possibleOtpKeys.add(sbn.key)
-            }
+            BluetoothPolicy.addOtp(applicationContext, sbn.key)
         }
-        refreshCounts()
+
+        refreshNotifications()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        synchronized(possibleOtpKeys) {
-            possibleOtpKeys.remove(sbn.key)
-        }
-        refreshCounts()
+        BluetoothPolicy.removeOtp(applicationContext, sbn.key)
+        refreshNotifications()
     }
 
-    private fun refreshCounts() {
+    private fun refreshNotifications() {
         try {
             val notifications = activeNotifications ?: emptyArray()
-            val activeKeys = notifications.map { it.key }.toSet()
+            val otpKeys = notifications
+                .filter { isPossibleOtp(it.notification.extras) }
+                .map { it.key }
+                .toSet()
 
-            synchronized(possibleOtpKeys) {
-                possibleOtpKeys.retainAll(activeKeys)
-                activeNotificationCount = notifications.size
-                possibleOtpCount = possibleOtpKeys.size
-            }
+            BluetoothPolicy.replaceOtpKeys(
+                applicationContext,
+                otpKeys
+            )
+
+            activeNotificationCount = notifications.size
+            possibleOtpCount = otpKeys.size
+
         } catch (_: Exception) {
             // Notification access may temporarily be unavailable.
         }
@@ -65,8 +66,12 @@ class WatchGuardNotificationListener : NotificationListenerService() {
     private fun isPossibleOtp(extras: Bundle?): Boolean {
         if (extras == null) return false
 
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        val title =
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+
+        val text =
+            extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+
         val combined = "$title $text"
 
         val otpKeywords = Regex(

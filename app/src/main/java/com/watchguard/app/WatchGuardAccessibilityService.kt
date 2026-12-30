@@ -1,6 +1,7 @@
 package com.watchguard.app
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.os.Handler
@@ -12,8 +13,17 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: WatchGuardAccessibilityService? = null
 
-        @Volatile
-        var requestedBluetoothState: Boolean? = null
+        private const val PREFS = "watchguard_settings"
+        private const val PENDING = "pending_bluetooth_state"
+
+        fun requestBluetoothState(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(PENDING, enabled)
+                .apply()
+
+            instance?.processPendingRequest()
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -21,11 +31,10 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        processRequest()
+        processPendingRequest()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     override fun onInterrupt() {}
 
@@ -34,17 +43,14 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun requestBluetoothState(enabled: Boolean) {
-        requestedBluetoothState = enabled
-        processRequest()
-    }
-
-    private fun processRequest() {
-        val desired = requestedBluetoothState ?: return
-
+    fun processPendingRequest() {
         if (instance !== this) return
 
-        requestedBluetoothState = null
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        if (!prefs.contains(PENDING)) return
+
+        val desired = prefs.getBoolean(PENDING, false)
 
         performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
 
@@ -57,13 +63,30 @@ class WatchGuardAccessibilityService : AccessibilityService() {
             val current = readBluetoothState(tile)
                 ?: return@postDelayed
 
-            // Never toggle unless the current state is known.
-            if (current != desired && tile.isClickable) {
-                tile.performAction(
+            if (current == desired) {
+                prefs.edit().remove(PENDING).apply()
+                return@postDelayed
+            }
+
+            if (tile.isClickable) {
+                val clicked = tile.performAction(
                     AccessibilityNodeInfo.ACTION_CLICK
                 )
+
+                if (clicked) {
+                    handler.postDelayed({
+                        // Verify the state before clearing the request.
+                        val updated = rootInActiveWindow
+                            ?.let { findBluetoothTile(it) }
+                            ?.let { readBluetoothState(it) }
+
+                        if (updated == desired) {
+                            prefs.edit().remove(PENDING).apply()
+                        }
+                    }, 1500)
+                }
             }
-        }, 1200)
+        }, 1500)
     }
 
     private fun findBluetoothTile(
@@ -72,7 +95,6 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         val description =
             node.contentDescription?.toString()?.lowercase() ?: ""
-
         val text = node.text?.toString()?.lowercase() ?: ""
 
         if (
@@ -95,23 +117,19 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     private fun readBluetoothState(
         node: AccessibilityNodeInfo
     ): Boolean? {
-
         val state = node.stateDescription
             ?.toString()
-            ?.lowercase()
-            ?: ""
+            ?.lowercase() ?: ""
 
-        if (state.contains("on") || state.contains("connected")) {
+        if (state == "on" || state == "enabled" || state == "connected") {
             return true
         }
 
-        if (state.contains("off") || state.contains("disconnected")) {
+        if (state == "off" || state == "disabled" || state == "disconnected") {
             return false
         }
 
-        if (node.isCheckable) {
-            return node.isChecked
-        }
+        if (node.isCheckable) return node.isChecked
 
         return null
     }

@@ -34,6 +34,7 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
             } else {
                 cancel(context, ACTION_SYNC_ON)
                 cancel(context, ACTION_SYNC_OFF)
+                BluetoothPolicy.endSyncWindow(context)
             }
         }
 
@@ -114,17 +115,16 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            scheduleNext(context)
-            return
-        }
-
-        if (!isEnabled(context)) return
-
         when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED -> {
+                BluetoothPolicy.applyPolicy(context)
+                scheduleNext(context)
+            }
+
             ACTION_SYNC_ON -> {
-                WatchGuardAccessibilityService
-                    .requestBluetoothState(context, true)
+                if (!isEnabled(context)) return
+
+                BluetoothPolicy.startSyncWindow(context)
 
                 schedule(
                     context,
@@ -136,10 +136,7 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
             }
 
             ACTION_SYNC_OFF -> {
-                if (WatchGuardNotificationListener.possibleOtpCount == 0) {
-                    WatchGuardAccessibilityService
-                        .requestBluetoothState(context, false)
-                }
+                BluetoothPolicy.endSyncWindow(context)
             }
         }
     }

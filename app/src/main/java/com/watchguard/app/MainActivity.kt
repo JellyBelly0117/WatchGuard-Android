@@ -19,7 +19,7 @@ class MainActivity : Activity() {
     private lateinit var resultText: TextView
 
     companion object {
-        private const val NOTIFICATION_PERMISSION_REQUEST = 1001
+        private const val PERMISSION_REQUEST = 1001
     }
 
     private val prefs by lazy {
@@ -113,6 +113,13 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
 
+                if (!hasBluetoothPermission()) {
+                    resultText.text =
+                        "Bluetooth permission is required. Grant it first."
+                    requestRequiredPermissions()
+                    return@setOnClickListener
+                }
+
                 BluetoothScheduleReceiver.setEnabled(
                     this@MainActivity,
                     true
@@ -143,8 +150,9 @@ class MainActivity : Activity() {
                 )
 
                 resultText.text =
-                    "Automation disabled. Scheduled alarms and pending " +
-                    "requests have been cleared. Check Bluetooth manually."
+                    "Automation disabled. Scheduled alarms and active " +
+                    "WatchGuard operations have been cancelled. " +
+                    "Check Bluetooth manually."
 
                 refreshStatus()
             }
@@ -153,7 +161,8 @@ class MainActivity : Activity() {
         val resetButton = Button(this).apply {
             text = "Reset automation failure lockout"
             setOnClickListener {
-                if (BluetoothScheduleReceiver.isEnabled(
+                if (
+                    BluetoothScheduleReceiver.isEnabled(
                         this@MainActivity
                     )
                 ) {
@@ -205,22 +214,50 @@ class MainActivity : Activity() {
         setContentView(layout)
         layout.requestApplyInsets()
 
-        requestNotificationPermission()
+        requestRequiredPermissions()
         refreshStatus()
     }
 
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (
-                checkSelfPermission(
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    NOTIFICATION_PERMISSION_REQUEST
-                )
-            }
+    private fun hasBluetoothPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            checkSelfPermission(
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun requestRequiredPermissions() {
+        val permissions = mutableListOf<String>()
+
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            checkSelfPermission(
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        }
+
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+
+        if (permissions.isNotEmpty()) {
+            requestPermissions(
+                permissions.toTypedArray(),
+                PERMISSION_REQUEST
+            )
         }
     }
 
@@ -270,7 +307,7 @@ class MainActivity : Activity() {
 
         resultText.text =
             "Failure lockout: " +
-            if (lockedOut) "ACTIVE" else "Inactive" +
+            (if (lockedOut) "ACTIVE" else "Inactive") +
             "\n\nLast automation result:\n$lastResult"
     }
 }

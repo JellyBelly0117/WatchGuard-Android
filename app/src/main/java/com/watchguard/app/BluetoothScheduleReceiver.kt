@@ -1,11 +1,11 @@
 
 package com.watchguard.app
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.os.Build
 import java.util.Calendar
 
@@ -20,25 +20,38 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
         private val syncHours = listOf(0, 4, 8, 12, 16, 20)
 
-        fun isEnabled(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(ENABLED, false)
+        fun isEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(
+                PREFS,
+                Context.MODE_PRIVATE
+            ).getBoolean(ENABLED, false)
+        }
 
         fun setEnabled(context: Context, enabled: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
+            val settings = context.getSharedPreferences(
+                PREFS,
+                Context.MODE_PRIVATE
+            )
+
+            settings.edit()
                 .putBoolean(ENABLED, enabled)
                 .apply()
 
             if (enabled) {
                 scheduleNext(context)
-
-                // Immediately apply the Bluetooth policy.
                 BluetoothPolicy.applyPolicy(context)
             } else {
                 cancel(context, ACTION_SYNC_ON)
                 cancel(context, ACTION_SYNC_OFF)
-                BluetoothPolicy.endSyncWindow(context)
+
+                settings.edit()
+                    .putLong("sync_window_until", 0L)
+                    .remove("pending_bluetooth_state")
+                    .apply()
+
+                // Stop future policy activity.
+                // The emergency stop does not guarantee
+                // that Bluetooth itself will switch OFF.
             }
         }
 
@@ -63,7 +76,11 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 next.set(Calendar.HOUR_OF_DAY, 0)
             }
 
-            schedule(context, ACTION_SYNC_ON, next.timeInMillis)
+            schedule(
+                context,
+                ACTION_SYNC_ON,
+                next.timeInMillis
+            )
         }
 
         private fun schedule(
@@ -117,7 +134,10 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
             }
         }
 
-        private fun cancel(context: Context, action: String) {
+        private fun cancel(
+            context: Context,
+            action: String
+        ) {
             val intent = Intent(
                 context,
                 BluetoothScheduleReceiver::class.java
@@ -140,12 +160,17 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
         }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent
+    ) {
         when (intent.action) {
 
             Intent.ACTION_BOOT_COMPLETED -> {
-                BluetoothPolicy.applyPolicy(context)
-                scheduleNext(context)
+                if (isEnabled(context)) {
+                    scheduleNext(context)
+                    BluetoothPolicy.applyPolicy(context)
+                }
             }
 
             ACTION_SYNC_ON -> {
@@ -156,13 +181,16 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 schedule(
                     context,
                     ACTION_SYNC_OFF,
-                    System.currentTimeMillis() + 10 * 60 * 1000
+                    System.currentTimeMillis() +
+                        10 * 60 * 1000
                 )
 
                 scheduleNext(context)
             }
 
             ACTION_SYNC_OFF -> {
+                if (!isEnabled(context)) return
+
                 BluetoothPolicy.endSyncWindow(context)
             }
         }

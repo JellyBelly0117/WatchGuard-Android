@@ -30,10 +30,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         private const val COOLDOWN_MS = 60_000L
 
-        fun requestBluetoothState(
-            context: Context,
-            enabled: Boolean
-        ) {
+        fun requestBluetoothState(context: Context, enabled: Boolean) {
             val prefs = context.getSharedPreferences(
                 PREFS,
                 Context.MODE_PRIVATE
@@ -46,16 +43,13 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
             if (prefs.getBoolean(LOCKED_OUT, false)) return
 
-            val pending = prefs.contains(PENDING)
-            val pendingState = prefs.getBoolean(PENDING, false)
-
-            if (pending && pendingState == enabled) return
-
             prefs.edit()
                 .putBoolean(PENDING, enabled)
                 .apply()
 
-            instance?.processPendingRequest()
+            instance?.handler?.post {
+                instance?.processPendingRequest()
+            }
         }
 
         fun resetFailureLockout(context: Context) {
@@ -77,23 +71,31 @@ class WatchGuardAccessibilityService : AccessibilityService() {
                 .remove(PENDING)
                 .apply()
 
-            instance?.cancelCurrentOperation()
+            instance?.handler?.post {
+                instance?.cancelCurrentOperation()
+            }
         }
     }
 
-    private val handler = Handler(Looper.getMainLooper())
+    internal val handler = Handler(Looper.getMainLooper())
 
     private var requestInProgress = false
     private var quickSettingsOpened = false
+    private var operationId = 0
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        processPendingRequest()
+
+        // Do not automatically resume an old operation.
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+            .edit()
+            .remove(PENDING)
+            .apply()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // UI events never trigger Bluetooth operations.
+        // Accessibility events must never initiate Bluetooth operations.
     }
 
     override fun onInterrupt() {
@@ -111,24 +113,30 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     }
 
     fun cancelCurrentOperation() {
+        operationId++
         handler.removeCallbacksAndMessages(null)
 
-        if (quickSettingsOpened) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-        }
+        closeQuickSettingsIfOwned()
 
         quickSettingsOpened = false
         requestInProgress = false
+    }
+
+    private fun isOperationAllowed(id: Int): Boolean {
+        if (id != operationId) return false
+        if (!requestInProgress) return false
+
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+
+        return prefs.getBoolean(ENABLED, false) &&
+            !prefs.getBoolean(LOCKED_OUT, false)
     }
 
     fun processPendingRequest() {
         if (instance !== this) return
         if (requestInProgress) return
 
-        val prefs = getSharedPreferences(
-            PREFS,
-            Context.MODE_PRIVATE
-        )
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
         if (!prefs.getBoolean(ENABLED, false)) {
             prefs.edit().remove(PENDING).apply()
@@ -152,7 +160,14 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         val currentState = readBluetoothState()
 
-        if (currentState != null && currentState == desired) {
+        if (currentState == null) {
+            failBeforeOperation(
+                "Bluetooth state unavailable. Check Bluetooth permission."
+            )
+            return
+        }
+
+        if (currentState == desired) {
             saveResult(
                 "No change needed. Bluetooth is already ${stateText(desired)}."
             )
@@ -163,11 +178,15 @@ class WatchGuardAccessibilityService : AccessibilityService() {
             .putLong(LAST_ATTEMPT, now)
             .apply()
 
+        operationId++
+        val thisOperation = operationId
+
         requestInProgress = true
         quickSettingsOpened = false
 
         if (!performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) {
             finishAttempt(
+                thisOperation,
                 false,
                 "Could not open Quick Settings."
             )
@@ -178,23 +197,34 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         handler.postDelayed({
 
-            if (!requestInProgress) return@postDelayed
+            if (!isOperationAllowed(thisOperation)) return@postDelayed
 
             val root = rootInActiveWindow
             val tile = root?.let { findBluetoothTile(it) }
 
             if (tile == null) {
                 finishAttempt(
+                    thisOperation,
                     false,
-                    "Bluetooth tile could not be located. Automation locked."
+                    "Bluetooth tile could not be located."
                 )
                 return@postDelayed
             }
 
             val tileState = readBluetoothState(tile)
 
+            if (tileState == null) {
+                finishAttempt(
+                    thisOperation,
+                    false,
+                    "Bluetooth tile state could not be identified."
+                )
+                return@postDelayed
+            }
+
             if (tileState == desired) {
                 finishAttempt(
+                    thisOperation,
                     true,
                     "Bluetooth is already ${stateText(desired)}."
                 )
@@ -205,9 +235,14 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
             if (clickableNode == null) {
                 finishAttempt(
+                    thisOperation,
                     false,
-                    "Bluetooth tile is not clickable. Automation locked."
+                    "Bluetooth tile is not clickable."
                 )
+                return@postDelayed
+            }
+
+            if (!isOperationAllowed(thisOperation)) {
                 return@postDelayed
             }
 
@@ -216,27 +251,32 @@ class WatchGuardAccessibilityService : AccessibilityService() {
                 )
             ) {
                 finishAttempt(
+                    thisOperation,
                     false,
-                    "Bluetooth tile interaction failed. Automation locked."
+                    "Bluetooth tile interaction failed."
                 )
                 return@postDelayed
             }
 
             handler.postDelayed({
 
-                if (!requestInProgress) return@postDelayed
+                if (!isOperationAllowed(thisOperation)) {
+                    return@postDelayed
+                }
 
                 val updatedState = readBluetoothState()
 
                 if (updatedState == desired) {
                     finishAttempt(
+                        thisOperation,
                         true,
                         "Bluetooth successfully switched ${stateText(desired)}."
                     )
                 } else {
                     finishAttempt(
+                        thisOperation,
                         false,
-                        "Bluetooth change could not be verified. Automation locked."
+                        "Bluetooth change could not be verified."
                     )
                 }
 
@@ -245,37 +285,66 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         }, 1500)
     }
 
-    private fun finishAttempt(
-        success: Boolean,
-        message: String
-    ) {
-        handler.removeCallbacksAndMessages(null)
-
-        val prefs = getSharedPreferences(
-            PREFS,
-            Context.MODE_PRIVATE
-        )
+    private fun failBeforeOperation(message: String) {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
         prefs.edit()
             .putString(LAST_RESULT, message)
-            .putBoolean(LOCKED_OUT, !success)
+            .putBoolean(LOCKED_OUT, true)
+            .apply()
+
+        sendResultNotification(false, message)
+    }
+
+    private fun finishAttempt(
+        id: Int,
+        success: Boolean,
+        message: String
+    ) {
+        if (id != operationId || !requestInProgress) return
+
+        handler.removeCallbacksAndMessages(null)
+
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+
+        val automationEnabled =
+            prefs.getBoolean(ENABLED, false)
+
+        val wasLockedOut =
+            prefs.getBoolean(LOCKED_OUT, false)
+
+        prefs.edit()
+            .putString(LAST_RESULT, message)
+            .putBoolean(
+                LOCKED_OUT,
+                wasLockedOut || (!success && automationEnabled)
+            )
             .apply()
 
         sendResultNotification(success, message)
 
-        if (quickSettingsOpened) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-        }
+        closeQuickSettingsIfOwned()
 
         quickSettingsOpened = false
         requestInProgress = false
     }
 
+    private fun closeQuickSettingsIfOwned() {
+        if (!quickSettingsOpened) return
+
+        val packageName = rootInActiveWindow
+            ?.packageName
+            ?.toString()
+
+        // Only press Back when the visible window is System UI.
+        if (packageName == "com.android.systemui") {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+    }
+
     private fun saveResult(message: String) {
-        getSharedPreferences(
-            PREFS,
-            Context.MODE_PRIVATE
-        ).edit()
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+            .edit()
             .putString(LAST_RESULT, message)
             .apply()
     }
@@ -335,10 +404,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
             "WatchGuard: Automation stopped"
         }
 
-        val notification = Notification.Builder(
-            this,
-            channelId
-        )
+        val notification = Notification.Builder(this, channelId)
             .setSmallIcon(
                 android.R.drawable.stat_sys_data_bluetooth
             )
@@ -367,7 +433,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         if (
             (description.contains("bluetooth") ||
-             text.contains("bluetooth")) &&
+                text.contains("bluetooth")) &&
             node.isVisibleToUser
         ) {
             return node
@@ -390,10 +456,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         var levels = 0
 
         while (current != null && levels < 5) {
-            if (
-                current.isClickable &&
-                current.isVisibleToUser
-            ) {
+            if (current.isClickable && current.isVisibleToUser) {
                 return current
             }
 

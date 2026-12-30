@@ -5,17 +5,24 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
     private lateinit var automationText: TextView
+    private lateinit var notificationText: TextView
     private lateinit var resultText: TextView
 
     companion object {
@@ -29,224 +36,362 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun createText(
+        value: String,
+        size: Float,
+        color: Int,
+        bold: Boolean = false
+    ): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) {
+                setTypeface(null, Typeface.BOLD)
+            }
+        }
+    }
+
+    private fun createCard(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(18).toFloat()
+            }
+            elevation = dp(2).toFloat()
+        }
+    }
+
+    private fun addButton(
+        parent: LinearLayout,
+        label: String,
+        action: () -> Unit
+    ) {
+        val button = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 15f
+            setOnClickListener { action() }
+        }
+
+        parent.addView(
+            button,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(52)
+            ).apply {
+                topMargin = dp(8)
+            }
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val density = resources.displayMetrics.density
-        fun dp(value: Int) = (value * density).toInt()
+        window.statusBarColor = Color.rgb(245, 247, 250)
+        window.navigationBarColor = Color.rgb(245, 247, 250)
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
-        val layout = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(245, 247, 250))
         }
 
-        layout.setOnApplyWindowInsetsListener { view, insets ->
-            view.setPadding(
-                dp(20),
-                dp(16) + insets.systemWindowInsetTop,
-                dp(20),
-                dp(24) + insets.systemWindowInsetBottom
+        val scrollView = ScrollView(this)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(28))
+        }
+
+        val heading = createText(
+            "WatchGuard",
+            29f,
+            Color.rgb(25, 35, 55),
+            true
+        )
+
+        val subtitle = createText(
+            "Your personal smartwatch companion",
+            14f,
+            Color.rgb(105, 115, 130)
+        )
+
+        content.addView(heading)
+        content.addView(subtitle)
+
+        val statusCard = createCard()
+        statusCard.addView(
+            createText(
+                "SYSTEM STATUS",
+                12f,
+                Color.rgb(100, 115, 140),
+                true
             )
-            insets
+        )
+
+        statusText = createText(
+            "Loading status...",
+            15f,
+            Color.rgb(40, 50, 65)
+        ).apply {
+            setPadding(0, dp(12), 0, 0)
         }
 
-        val heading = TextView(this).apply {
-            text = "WatchGuard"
-            textSize = 28f
-        }
+        statusCard.addView(statusText)
 
-        statusText = TextView(this).apply {
-            textSize = 16f
-            setPadding(0, dp(20), 0, dp(12))
-        }
-
-        automationText = TextView(this).apply {
-            textSize = 18f
-            setPadding(0, dp(12), 0, dp(12))
-        }
-
-        resultText = TextView(this).apply {
-            textSize = 15f
-            setPadding(0, dp(8), 0, dp(16))
-        }
-
-        val notificationButton = Button(this).apply {
-            text = "Enable notification access"
-            setOnClickListener {
-                startActivity(
-                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                )
+        content.addView(
+            statusCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(24)
             }
+        )
+
+        val automationCard = createCard()
+
+        automationCard.addView(
+            createText(
+                "BLUETOOTH REMINDERS",
+                12f,
+                Color.rgb(100, 115, 140),
+                true
+            )
+        )
+
+        automationText = createText(
+            "Loading...",
+            20f,
+            Color.rgb(35, 45, 65),
+            true
+        ).apply {
+            setPadding(0, dp(10), 0, dp(4))
         }
 
-        val accessibilityButton = Button(this).apply {
-            text = "Open Accessibility settings"
-            setOnClickListener {
-                startActivity(
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                )
-            }
-        }
+        automationCard.addView(automationText)
 
-        val exactAlarmButton = Button(this).apply {
-            text = "Open exact alarm permission settings"
-            setOnClickListener {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val intent = Intent(
-                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
-                    )
-                    intent.data = android.net.Uri.parse(
-                        "package:$packageName"
-                    )
-                    startActivity(intent)
-                }
-            }
-        }
+        automationCard.addView(
+            createText(
+                "WatchGuard will notify you when Bluetooth " +
+                    "should be switched on or off. It will not " +
+                    "change Bluetooth automatically.",
+                14f,
+                Color.rgb(105, 115, 130)
+            )
+        )
 
-        val enableButton = Button(this).apply {
-            text = "Enable Bluetooth automation"
-            setOnClickListener {
-                if (isLockedOut()) {
-                    resultText.text =
-                        "Automation is locked after a previous failure. " +
-                        "Disable automation and reset the lockout first."
-                    return@setOnClickListener
-                }
-
-                if (!hasBluetoothPermission()) {
-                    resultText.text =
-                        "Bluetooth permission is required. Grant it first."
-                    requestRequiredPermissions()
-                    return@setOnClickListener
-                }
-
-                BluetoothScheduleReceiver.setEnabled(
-                    this@MainActivity,
-                    true
-                )
-
-                refreshStatus()
-            }
-        }
-
-        val disableButton = Button(this).apply {
-            text = "Disable Bluetooth automation"
-            setOnClickListener {
-                BluetoothScheduleReceiver.setEnabled(
-                    this@MainActivity,
-                    false
-                )
-
-                refreshStatus()
-            }
-        }
-
-        val emergencyStopButton = Button(this).apply {
-            text = "EMERGENCY STOP"
-            setOnClickListener {
-                BluetoothScheduleReceiver.setEnabled(
-                    this@MainActivity,
-                    false
-                )
-
+        addButton(automationCard, "Enable reminders") {
+            if (!hasNotificationPermission()) {
                 resultText.text =
-                    "Automation disabled. Scheduled alarms and active " +
-                    "WatchGuard operations have been cancelled. " +
+                    "Please grant notification permission first."
+                requestRequiredPermissions()
+                return@addButton
+            }
+
+            BluetoothScheduleReceiver.setEnabled(this, true)
+            resultText.text = "Bluetooth reminders enabled."
+            refreshStatus()
+        }
+
+        addButton(automationCard, "Disable reminders") {
+            BluetoothScheduleReceiver.setEnabled(this, false)
+            resultText.text = "Bluetooth reminders disabled."
+            refreshStatus()
+        }
+
+        content.addView(
+            automationCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(16)
+            }
+        )
+
+        val monitoringCard = createCard()
+
+        monitoringCard.addView(
+            createText(
+                "NOTIFICATION MONITORING",
+                12f,
+                Color.rgb(100, 115, 140),
+                true
+            )
+        )
+
+        notificationText = createText(
+            "Loading notification information...",
+            15f,
+            Color.rgb(40, 50, 65)
+        ).apply {
+            setPadding(0, dp(12), 0, 0)
+        }
+
+        monitoringCard.addView(notificationText)
+
+        addButton(monitoringCard, "Enable notification access") {
+            startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            )
+        }
+
+        content.addView(
+            monitoringCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(16)
+            }
+        )
+
+        val settingsCard = createCard()
+
+        settingsCard.addView(
+            createText(
+                "SETTINGS",
+                12f,
+                Color.rgb(100, 115, 140),
+                true
+            )
+        )
+
+        addButton(settingsCard, "Open Bluetooth settings") {
+            startActivity(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            )
+        }
+
+        addButton(settingsCard, "Exact alarm permissions") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                )
+                intent.data = android.net.Uri.parse(
+                    "package:$packageName"
+                )
+                startActivity(intent)
+            } else {
+                resultText.text =
+                    "Exact alarm permission is not required on this version."
+            }
+        }
+
+        addButton(settingsCard, "Refresh status") {
+            refreshStatus()
+        }
+
+        content.addView(
+            settingsCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(16)
+            }
+        )
+
+        val emergencyCard = createCard()
+
+        emergencyCard.addView(
+            createText(
+                "EMERGENCY STOP",
+                12f,
+                Color.rgb(190, 55, 55),
+                true
+            )
+        )
+
+        addButton(emergencyCard, "STOP ALL REMINDERS") {
+            BluetoothScheduleReceiver.setEnabled(this, false)
+
+            resultText.text =
+                "All scheduled WatchGuard reminders have been stopped. " +
                     "Check Bluetooth manually."
 
-                refreshStatus()
-            }
+            refreshStatus()
         }
 
-        val resetButton = Button(this).apply {
-            text = "Reset automation failure lockout"
-            setOnClickListener {
-                if (
-                    BluetoothScheduleReceiver.isEnabled(
-                        this@MainActivity
-                    )
-                ) {
-                    resultText.text =
-                        "Disable automation before resetting the lockout."
-                    return@setOnClickListener
-                }
-
-                WatchGuardAccessibilityService
-                    .resetFailureLockout(this@MainActivity)
-
-                resultText.text =
-                    "Failure lockout reset. Automation remains disabled."
-
-                refreshStatus()
+        content.addView(
+            emergencyCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(16)
             }
+        )
+
+        val resultCard = createCard()
+
+        resultCard.addView(
+            createText(
+                "LATEST MESSAGE",
+                12f,
+                Color.rgb(100, 115, 140),
+                true
+            )
+        )
+
+        resultText = createText(
+            "Ready.",
+            14f,
+            Color.rgb(55, 65, 80)
+        ).apply {
+            setPadding(0, dp(10), 0, 0)
         }
 
-        val refreshButton = Button(this).apply {
-            text = "Refresh status"
-            setOnClickListener {
-                refreshStatus()
+        resultCard.addView(resultText)
+
+        content.addView(
+            resultCard,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(16)
             }
-        }
+        )
 
-        val bluetoothButton = Button(this).apply {
-            text = "Open Bluetooth settings"
-            setOnClickListener {
-                startActivity(
-                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                )
-            }
-        }
+        scrollView.addView(content)
+        root.addView(
+            scrollView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
 
-        layout.addView(heading)
-        layout.addView(statusText)
-        layout.addView(automationText)
-        layout.addView(resultText)
-        layout.addView(notificationButton)
-        layout.addView(accessibilityButton)
-        layout.addView(exactAlarmButton)
-        layout.addView(enableButton)
-        layout.addView(disableButton)
-        layout.addView(emergencyStopButton)
-        layout.addView(resetButton)
-        layout.addView(refreshButton)
-        layout.addView(bluetoothButton)
-
-        setContentView(layout)
-        layout.requestApplyInsets()
+        setContentView(root)
 
         requestRequiredPermissions()
         refreshStatus()
     }
 
-    private fun hasBluetoothPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun hasNotificationPermission(): Boolean {
+        return Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(
-                Manifest.permission.BLUETOOTH_CONNECT
+                Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
     }
 
     private fun requestRequiredPermissions() {
         val permissions = mutableListOf<String>()
 
         if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            checkSelfPermission(
-                Manifest.permission.BLUETOOTH_CONNECT
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissions.add(
-                Manifest.permission.BLUETOOTH_CONNECT
-            )
-        }
-
-        if (
             Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
+            !hasNotificationPermission()
         ) {
             permissions.add(
                 Manifest.permission.POST_NOTIFICATIONS
@@ -269,13 +414,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun isLockedOut(): Boolean {
-        return prefs.getBoolean(
-            "bluetooth_failure_lockout",
-            false
-        )
-    }
-
     private fun refreshStatus() {
         val count =
             WatchGuardNotificationListener.activeNotificationCount
@@ -286,28 +424,21 @@ class MainActivity : Activity() {
         val enabled =
             BluetoothScheduleReceiver.isEnabled(this)
 
-        val lockedOut = isLockedOut()
-
-        val lastResult =
-            prefs.getString(
-                "bluetooth_last_result",
-                "No automation attempts recorded."
-            )
+        val connected =
+            WatchGuardNotificationListener.isConnected
 
         statusText.text =
-            "Active notifications: $count\n" +
-            "Possible OTP notifications: $otpCount\n" +
-            "Notification monitoring: " +
-            if (WatchGuardNotificationListener.isConnected)
-                "Connected" else "Not connected"
+            "Application: Ready\n" +
+                "Notification monitoring: " +
+                if (connected) "Connected" else "Not connected"
 
         automationText.text =
-            "Bluetooth automation: " +
-            if (enabled) "Enabled" else "Disabled"
+            if (enabled) "Reminders enabled" else "Reminders disabled"
 
-        resultText.text =
-            "Failure lockout: " +
-            (if (lockedOut) "ACTIVE" else "Inactive") +
-            "\n\nLast automation result:\n$lastResult"
+        notificationText.text =
+            "Active notifications: $count\n" +
+                "Possible OTP notifications: $otpCount"
+
+        if (!::resultText.isInitialized) return
     }
 }

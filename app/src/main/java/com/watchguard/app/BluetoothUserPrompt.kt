@@ -127,4 +127,21 @@ object BluetoothUserPrompt {
             // Notification permission or system policy blocked the prompt.
         }
     }
+
+    fun resetPromptState(context: Context) {
+        val appContext = context.applicationContext
+
+        appContext.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        ).edit()
+            .remove(LAST_PROMPTED_STATE)
+            .apply()
+
+        val manager = appContext.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as NotificationManager
+
+        manager.cancel(NOTIFICATION_ID)
+    }
 }

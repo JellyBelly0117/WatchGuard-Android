@@ -1,5 +1,7 @@
-
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:allowBackup="false"
@@ -15,17 +17,42 @@
             </intent-filter>
         </activity>
 
+        <!-- Existing notification monitoring -->
         <service
             android:name=".WatchGuardNotificationListener"
             android:label="WatchGuard notification monitoring"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
-
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
-
         </service>
+
+        <!-- Bluetooth automation accessibility service -->
+        <service
+            android:name=".WatchGuardAccessibilityService"
+            android:label="WatchGuard Bluetooth automation"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/watchguard_accessibility_config" />
+        </service>
+
+        <!-- Scheduled Bluetooth events and restart recovery -->
+        <receiver
+            android:name=".BluetoothScheduleReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 </manifest>

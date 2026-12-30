@@ -16,10 +16,19 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         private const val PREFS = "watchguard_settings"
         private const val PENDING = "pending_bluetooth_state"
+        private const val ENABLED = "bluetooth_automation_enabled"
 
         fun requestBluetoothState(context: Context, enabled: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
+            val prefs = context.getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE
+            )
+
+            if (!prefs.getBoolean(ENABLED, false)) {
+                prefs.edit().remove(PENDING).apply()
+                return
+            }
+
+            prefs.edit()
                 .putBoolean(PENDING, enabled)
                 .apply()
 
@@ -28,6 +37,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var requestInProgress = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -40,51 +50,51 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        requestInProgress = false
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     fun processPendingRequest() {
-        if (instance !== this) return
+        if (instance !== this || requestInProgress) return
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        if (!prefs.getBoolean(ENABLED, false)) {
+            prefs.edit().remove(PENDING).apply()
+            return
+        }
 
         if (!prefs.contains(PENDING)) return
 
         val desired = prefs.getBoolean(PENDING, false)
 
+        // Consume the request before opening Quick Settings.
+        // An unsuccessful attempt will not be retried automatically.
+        prefs.edit().remove(PENDING).apply()
+
+        requestInProgress = true
+
         performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
 
         handler.postDelayed({
-            val root = rootInActiveWindow ?: return@postDelayed
+            try {
+                val root = rootInActiveWindow
+                val tile = root?.let { findBluetoothTile(it) }
+                val current = tile?.let { readBluetoothState(it) }
 
-            val tile = findBluetoothTile(root)
-                ?: return@postDelayed
+                if (current != null && current != desired) {
+                    val clickableNode = findClickableParent(tile!!)
 
-            val current = readBluetoothState(tile)
-                ?: return@postDelayed
-
-            if (current == desired) {
-                prefs.edit().remove(PENDING).apply()
-                return@postDelayed
-            }
-
-            val clickableNode = findClickableParent(tile)
-                ?: return@postDelayed
-
-            val clicked = clickableNode.performAction(
-                AccessibilityNodeInfo.ACTION_CLICK
-            )
-
-            if (clicked) {
+                    clickableNode?.performAction(
+                        AccessibilityNodeInfo.ACTION_CLICK
+                    )
+                }
+            } finally {
                 handler.postDelayed({
-                    val updated = rootInActiveWindow
-                        ?.let { findBluetoothTile(it) }
-                        ?.let { readBluetoothState(it) }
-
-                    if (updated == desired) {
-                        prefs.edit().remove(PENDING).apply()
-                    }
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    requestInProgress = false
                 }, 1500)
             }
         }, 1500)
@@ -93,10 +103,8 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     private fun findBluetoothTile(
         node: AccessibilityNodeInfo
     ): AccessibilityNodeInfo? {
-
         val description =
             node.contentDescription?.toString()?.lowercase() ?: ""
-
         val text = node.text?.toString()?.lowercase() ?: ""
 
         if (
@@ -119,7 +127,6 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     private fun findClickableParent(
         node: AccessibilityNodeInfo
     ): AccessibilityNodeInfo? {
-
         var current: AccessibilityNodeInfo? = node
         var levels = 0
 
@@ -138,7 +145,6 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     private fun readBluetoothState(
         node: AccessibilityNodeInfo
     ): Boolean? {
-
         val state = node.stateDescription
             ?.toString()
             ?.lowercase()
@@ -151,9 +157,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
             state.endsWith(", on") ||
             state.endsWith(" is on") ||
             state.endsWith(" enabled")
-        ) {
-            return true
-        }
+        ) return true
 
         if (
             state == "off" ||
@@ -162,13 +166,9 @@ class WatchGuardAccessibilityService : AccessibilityService() {
             state.endsWith(", off") ||
             state.endsWith(" is off") ||
             state.endsWith(" disabled")
-        ) {
-            return false
-        }
+        ) return false
 
-        if (node.isCheckable) {
-            return node.isChecked
-        }
+        if (node.isCheckable) return node.isChecked
 
         return null
     }

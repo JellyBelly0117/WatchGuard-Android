@@ -1,12 +1,68 @@
-# WatchGuard Android build starter
 
-This repository is a minimal Android project with a GitHub Actions workflow that builds a debug APK in the cloud.
+# WatchGuard
 
-## Upload to GitHub
-Create a private repository named `WatchGuard-Android`, then use **Add file → Upload files** in the repository page to upload the contents of this folder. Make sure `.github/workflows/build-apk.yml` is included.
+WatchGuard is an Android companion app designed to help manage Bluetooth reminders and monitor notifications.
+
+## Current Features
+
+- Scheduled Bluetooth reminders at 12 AM, 4 AM, 8 AM, 12 PM, 4 PM and 8 PM.
+- Each scheduled sync window lasts 10 minutes.
+- OTP notification detection using notification text.
+- Bluetooth ON/OFF reminders based on active sync windows and detected OTP notifications.
+- Notification count and possible OTP count displayed in the dashboard.
+- Emergency stop to disable scheduled reminders.
+- Notification monitoring through Android Notification Access.
+
+## Important Behaviour
+
+WatchGuard does not switch Bluetooth on or off automatically.
+
+Android and device manufacturers restrict applications from silently changing Bluetooth state. WatchGuard instead provides notifications that open Android Bluetooth settings so the user can make the change.
+
+OTP detection is based on notification text and may not identify every OTP notification.
+
+Notification Access and notification permission must be granted for the corresponding features to work.
+
+Exact alarm permission may be required for precise scheduled reminders. If unavailable, Android may deliver reminders later than scheduled.
+
+## Not Yet Implemented
+
+- Automatic Bluetooth switching.
+- Xiaomi Watch alerts for notification accumulation.
+- Sleep detection.
+- Mi Fitness integration.
+- Finance and spending analysis.
+
+These features must be developed and tested separately.
 
 ## Build
-Open the **Actions** tab, select **Build WatchGuard APK**, and choose **Run workflow**. When it completes, open the run and download the `WatchGuard-debug-apk` artifact.
 
-## Important
-This is only a buildable starter shell. It does not yet implement Bluetooth automation, OTP notification lifecycle tracking, sleep detection, Mi Fitness integration, or Finance account connections. It is not validated on the user's Xiaomi / HyperOS device. Modern Android restricts ordinary apps from silently enabling/disabling Bluetooth; any viable route must be tested on-device before promising automation.
+The project uses GitHub Actions to build a signed release APK.
+
+1. Open the repository's Actions tab.
+2. Select **Build WatchGuard APK**.
+3. Run the workflow manually or push changes to the `main` branch.
+4. Open the completed workflow run.
+5. Download the `WatchGuard-release-v0.4` artifact.
+
+## Release Signing
+
+The release build uses the following GitHub Actions secrets:
+
+- `WATCHGUARD_KEYSTORE_BASE64`
+- `WATCHGUARD_KEYSTORE_PASSWORD`
+
+Keep the original signing keystore and password backed up securely.
+
+All future updates must use the same signing key to preserve update compatibility.
+
+## Technical Configuration
+
+- Android application ID: `com.watchguard.app`
+- Minimum SDK: 26
+- Compile SDK: 35
+- Target SDK: 35
+- Java: 17
+- Kotlin: 2.0.21
+- Android Gradle Plugin: 8.7.3
+- Gradle: 8.9

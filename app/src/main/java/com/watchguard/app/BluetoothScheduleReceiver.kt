@@ -17,6 +17,7 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
         private const val PREFS = "watchguard_settings"
         private const val ENABLED = "bluetooth_automation_enabled"
+        private const val SYNC_UNTIL = "sync_window_until"
 
         private val syncHours = listOf(0, 4, 8, 12, 16, 20)
 
@@ -41,19 +42,12 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 scheduleNext(context)
                 BluetoothPolicy.applyPolicy(context)
             } else {
-                // Cancel scheduled operations.
                 cancel(context, ACTION_SYNC_ON)
                 cancel(context, ACTION_SYNC_OFF)
 
-                // Clear active sync and pending requests.
                 settings.edit()
-                    .putLong("sync_window_until", 0L)
-                    .remove("pending_bluetooth_state")
+                    .putLong(SYNC_UNTIL, 0L)
                     .apply()
-
-                // Cancel any Accessibility operation already running.
-                WatchGuardAccessibilityService
-                    .stopActiveOperation(context)
             }
         }
 
@@ -169,10 +163,30 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
         when (intent.action) {
 
             Intent.ACTION_BOOT_COMPLETED -> {
-                if (isEnabled(context)) {
-                    scheduleNext(context)
-                    BluetoothPolicy.applyPolicy(context)
+                if (!isEnabled(context)) return
+
+                val settings = context.getSharedPreferences(
+                    PREFS,
+                    Context.MODE_PRIVATE
+                )
+
+                val syncUntil = settings.getLong(
+                    SYNC_UNTIL,
+                    0L
+                )
+
+                if (syncUntil > System.currentTimeMillis()) {
+                    schedule(
+                        context,
+                        ACTION_SYNC_OFF,
+                        syncUntil
+                    )
+                } else {
+                    BluetoothPolicy.endSyncWindow(context)
                 }
+
+                scheduleNext(context)
+                BluetoothPolicy.applyPolicy(context)
             }
 
             ACTION_SYNC_ON -> {

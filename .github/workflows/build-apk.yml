@@ -38,7 +38,7 @@ jobs:
       - name: Build signed release APK
         env:
           WATCHGUARD_KEYSTORE_PASSWORD: ${{ secrets.WATCHGUARD_KEYSTORE_PASSWORD }}
-        run: gradle assembleRelease
+        run: gradle assembleRelease --stacktrace
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4

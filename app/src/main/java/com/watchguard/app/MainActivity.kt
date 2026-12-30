@@ -1,8 +1,10 @@
+
 package com.watchguard.app
 
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
@@ -67,6 +69,21 @@ class MainActivity : Activity() {
             }
         }
 
+        val exactAlarmButton = Button(this).apply {
+            text = "Open exact alarm permission settings"
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val intent = Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                    )
+                    intent.data = android.net.Uri.parse(
+                        "package:$packageName"
+                    )
+                    startActivity(intent)
+                }
+            }
+        }
+
         val enableButton = Button(this).apply {
             text = "Enable Bluetooth automation"
             setOnClickListener {
@@ -100,6 +117,7 @@ class MainActivity : Activity() {
         layout.addView(automationText)
         layout.addView(notificationButton)
         layout.addView(accessibilityButton)
+        layout.addView(exactAlarmButton)
         layout.addView(enableButton)
         layout.addView(disableButton)
         layout.addView(refreshButton)

@@ -51,8 +51,6 @@ class WatchGuardNotificationListener : NotificationListenerService() {
             activeNotificationCount = notifications.size
             possibleOtpCount = otpKeys.size
 
-            // BluetoothPolicy only applies a new policy
-            // when the active OTP set actually changes.
             BluetoothPolicy.replaceOtpKeys(
                 applicationContext,
                 otpKeys
@@ -61,27 +59,29 @@ class WatchGuardNotificationListener : NotificationListenerService() {
         } catch (_: SecurityException) {
             // Notification access may temporarily be unavailable.
         } catch (_: Exception) {
-            // Avoid crashing the notification listener.
+            // Prevent notification monitoring from crashing.
         }
     }
 
     private fun isPossibleOtp(extras: Bundle?): Boolean {
         if (extras == null) return false
 
-        val title =
-            extras.getCharSequence(
-                Notification.EXTRA_TITLE
-            )?.toString() ?: ""
+        val title = extras.getCharSequence(
+            Notification.EXTRA_TITLE
+        )?.toString() ?: ""
 
-        val text =
-            extras.getCharSequence(
-                Notification.EXTRA_TEXT
-            )?.toString() ?: ""
+        val text = extras.getCharSequence(
+            Notification.EXTRA_TEXT
+        )?.toString() ?: ""
 
-        val combined = "$title $text"
+        val bigText = extras.getCharSequence(
+            Notification.EXTRA_BIG_TEXT
+        )?.toString() ?: ""
+
+        val combined = "$title $text $bigText"
 
         val otpKeywords = Regex(
-            """\b(otp|one.time password|verification code|security code|login code)\b""",
+            """\b(otp|one[- ]time password|verification code|security code|login code|authentication code|passcode)\b""",
             RegexOption.IGNORE_CASE
         )
 
@@ -89,7 +89,7 @@ class WatchGuardNotificationListener : NotificationListenerService() {
             """\b\d{4,8}\b"""
         )
 
-        return otpKeywords.containsMatchIn(combined) ||
+        return otpKeywords.containsMatchIn(combined) &&
             numericCode.containsMatchIn(combined)
     }
 }

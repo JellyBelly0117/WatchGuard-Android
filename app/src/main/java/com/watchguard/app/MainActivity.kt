@@ -15,9 +15,23 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 60, 40, 40)
+            setPadding(dp(20), dp(16), dp(20), dp(24))
+        }
+
+        // Account for the Android status bar and safe area.
+        layout.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(
+                dp(20),
+                dp(16) + insets.systemWindowInsetTop,
+                dp(20),
+                dp(24) + insets.systemWindowInsetBottom
+            )
+            insets
         }
 
         val heading = TextView(this).apply {
@@ -28,13 +42,15 @@ class MainActivity : Activity() {
         statusText = TextView(this).apply {
             textSize = 16f
             text = "Notification monitoring is not yet connected."
-            setPadding(0, 30, 0, 30)
+            setPadding(0, dp(24), 0, dp(24))
         }
 
         val enableButton = Button(this).apply {
             text = "Enable notification access"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                )
             }
         }
 
@@ -48,7 +64,9 @@ class MainActivity : Activity() {
         val bluetoothButton = Button(this).apply {
             text = "Open Bluetooth settings"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                startActivity(
+                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                )
             }
         }
 
@@ -59,6 +77,7 @@ class MainActivity : Activity() {
         layout.addView(bluetoothButton)
 
         setContentView(layout)
+        layout.requestApplyInsets()
     }
 
     override fun onResume() {
@@ -74,6 +93,7 @@ class MainActivity : Activity() {
             "Active notifications: $count\n" +
             "Possible OTP notifications: $otpCount\n\n" +
             "Notification monitoring status: " +
-            if (WatchGuardNotificationListener.isConnected) "Connected" else "Not connected"
+            if (WatchGuardNotificationListener.isConnected)
+                "Connected" else "Not connected"
     }
 }

@@ -123,8 +123,8 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             ACTION_SYNC_ON -> {
-                WatchGuardAccessibilityService.instance
-                    ?.requestBluetoothState(true)
+                WatchGuardAccessibilityService
+                    .requestBluetoothState(context, true)
 
                 schedule(
                     context,
@@ -137,8 +137,8 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
             ACTION_SYNC_OFF -> {
                 if (WatchGuardNotificationListener.possibleOtpCount == 0) {
-                    WatchGuardAccessibilityService.instance
-                        ?.requestBluetoothState(false)
+                    WatchGuardAccessibilityService
+                        .requestBluetoothState(context, false)
                 }
             }
         }

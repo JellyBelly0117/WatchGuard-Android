@@ -11,9 +11,13 @@ android {
     defaultConfig {
         applicationId = "com.watchguard.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 4
-        versionName = "0.4"
+        targetSdk = 31 // lets the app switch Bluetooth
+        versionCode = 5
+        versionName = "0.5"
+    }
+
+    lint {
+        disable += "ExpiredTargetSdkVersion" // personal sideload only
     }
 
     signingConfigs {

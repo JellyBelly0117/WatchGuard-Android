@@ -49,7 +49,7 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                     .putLong(SYNC_UNTIL, 0L)
                     .apply()
 
-                BluetoothUserPrompt.resetPromptState(context)
+                BluetoothPolicy.endOtp(context)
             }
         }
 
@@ -190,6 +190,8 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 scheduleNext(context)
                 BluetoothPolicy.applyPolicy(context)
             }
+
+            BluetoothPolicy.ACTION_OTP_TIMEOUT -> BluetoothPolicy.endOtp(context)
 
             ACTION_SYNC_ON -> {
                 if (!isEnabled(context)) return

@@ -15,7 +15,7 @@ WatchGuard is an Android companion app designed to help manage Bluetooth reminde
 
 ## Important Behaviour
 
-WatchGuard does not switch Bluetooth on or off automatically.
+Since v0.5 WatchGuard switches Bluetooth itself (targetSdk 31, sideload only).
 
 Android and device manufacturers restrict applications from silently changing Bluetooth state. WatchGuard instead provides notifications that open Android Bluetooth settings so the user can make the change.
 

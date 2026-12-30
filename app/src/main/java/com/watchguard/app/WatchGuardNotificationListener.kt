@@ -1,95 +1,106 @@
-
 package com.watchguard.app
 
+import android.app.KeyguardManager
 import android.app.Notification
-import android.os.Bundle
+import android.bluetooth.BluetoothDevice
+import android.content.*
+import android.os.*
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import kotlin.math.abs
 
 class WatchGuardNotificationListener : NotificationListenerService() {
 
     companion object {
-        @Volatile
-        var isConnected = false
+        @Volatile var isConnected = false
+        @Volatile var activeNotificationCount = 0
+        @Volatile var possibleOtpCount = 0
 
-        @Volatile
-        var activeNotificationCount = 0
+        private val keyword = Regex(
+            """\b(otp|one[- ]time|verification|verify|(security|login|authentication) code|code is|passcode is|is your [\w ]{0,20}code)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val number = Regex("""(?<![\w.,])(\d{3}[ -]\d{3}|\d{4,8})(?!\w|[.,]\d)""")
+        private val money = Regex("""(rs|inr|₹)\W*$""", RegexOption.IGNORE_CASE)
 
-        @Volatile
-        var possibleOtpCount = 0
+        fun findOtp(text: String): String? {
+            val key = keyword.find(text) ?: return null
+            return number.findAll(text)
+                .filterNot { money.containsMatchIn(text.substring(0, it.range.first)) }
+                .minByOrNull { abs(it.range.first - key.range.first) }
+                ?.value?.filter(Char::isDigit)
+        }
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var registered = false
+
+    private val watchReceiver = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION")
+        override fun onReceive(context: Context, intent: Intent) {
+            try {
+                val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                if (device?.name?.contains("watch", true) == true) {
+                    // Give Mi Fitness a moment to reconnect
+                    handler.postDelayed({ BluetoothPolicy.postOtp(applicationContext) }, 5000)
+                }
+            } catch (e: SecurityException) {
+                BluetoothPolicy.log(context, "Allow the Nearby devices permission")
+            }
+        }
     }
 
     override fun onListenerConnected() {
-        super.onListenerConnected()
         isConnected = true
-        refreshNotifications()
+        if (!registered) {
+            registerReceiver(watchReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
+            registered = true
+        }
+        count()
     }
 
     override fun onListenerDisconnected() {
         isConnected = false
-        super.onListenerDisconnected()
+        if (registered) unregisterReceiver(watchReceiver)
+        registered = false
+        requestRebind(ComponentName(this, javaClass))
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        refreshNotifications()
+        count()
+        if (sbn.packageName == packageName) return
+        val text = textOf(sbn)
+        if (text.contains("Sensitive notification content hidden", true)) {
+            BluetoothPolicy.log(this, "Android hid a message: run the adb command")
+            return
+        }
+        val code = findOtp(text) ?: return
+        val inUse = getSystemService(PowerManager::class.java).isInteractive &&
+            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (!inUse) BluetoothPolicy.startOtp(applicationContext, code)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        refreshNotifications()
-    }
-
-    private fun refreshNotifications() {
-        try {
-            val notifications =
-                activeNotifications ?: emptyArray()
-
-            val otpKeys = notifications
-                .filter { isPossibleOtp(it.notification.extras) }
-                .map { it.key }
-                .toSet()
-
-            activeNotificationCount = notifications.size
-            possibleOtpCount = otpKeys.size
-
-            BluetoothPolicy.replaceOtpKeys(
-                applicationContext,
-                otpKeys
-            )
-
-        } catch (_: SecurityException) {
-            // Notification access may temporarily be unavailable.
-        } catch (_: Exception) {
-            // Prevent notification monitoring from crashing.
+        count()
+        // Dismissed on the watch or phone
+        if (sbn.packageName == packageName && sbn.id == BluetoothPolicy.OTP_ID) {
+            BluetoothPolicy.endOtp(applicationContext)
         }
     }
 
-    private fun isPossibleOtp(extras: Bundle?): Boolean {
-        if (extras == null) return false
+    private fun textOf(sbn: StatusBarNotification): String {
+        val e = sbn.notification.extras
+        return listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
+            .joinToString(" ") { e.getCharSequence(it)?.toString() ?: "" }
+    }
 
-        val title = extras.getCharSequence(
-            Notification.EXTRA_TITLE
-        )?.toString() ?: ""
-
-        val text = extras.getCharSequence(
-            Notification.EXTRA_TEXT
-        )?.toString() ?: ""
-
-        val bigText = extras.getCharSequence(
-            Notification.EXTRA_BIG_TEXT
-        )?.toString() ?: ""
-
-        val combined = "$title $text $bigText"
-
-        val otpKeywords = Regex(
-            """\b(otp|one[- ]time password|verification code|security code|login code|authentication code|passcode)\b""",
-            RegexOption.IGNORE_CASE
-        )
-
-        val numericCode = Regex(
-            """\b\d{4,8}\b"""
-        )
-
-        return otpKeywords.containsMatchIn(combined) &&
-            numericCode.containsMatchIn(combined)
+    private fun count() {
+        try {
+            val all = activeNotifications ?: return
+            activeNotificationCount = all.size
+            possibleOtpCount = all.count { it.packageName != packageName && findOtp(textOf(it)) != null }
+        } catch (e: Exception) {
+            BluetoothPolicy.log(this, "Listener error: ${e.javaClass.simpleName}")
+        }
     }
 }

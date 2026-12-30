@@ -181,9 +181,7 @@ class MainActivity : Activity() {
 
         automationCard.addView(
             createText(
-                "WatchGuard will notify you when Bluetooth " +
-                    "should be switched on or off. It will not " +
-                    "change Bluetooth automatically.",
+                "Switches Bluetooth on for 10 minutes every 4 hours, and for new OTPs.",
                 14f,
                 Color.rgb(105, 115, 130)
             )
@@ -379,30 +377,19 @@ class MainActivity : Activity() {
         refreshStatus()
     }
 
-    private fun hasNotificationPermission(): Boolean {
-        return Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun hasNotificationPermission(): Boolean =
+        getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
 
     private fun requestRequiredPermissions() {
-        val permissions = mutableListOf<String>()
-
-        if (
-            Build.VERSION.SDK_INT >= 33 &&
-            !hasNotificationPermission()
-        ) {
-            permissions.add(
-                Manifest.permission.POST_NOTIFICATIONS
+        // With targetSdk 31, creating a channel triggers the notification prompt on Android 13+
+        getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(
+            android.app.NotificationChannel(
+                BluetoothPolicy.CHANNEL, "OTP for watch",
+                android.app.NotificationManager.IMPORTANCE_HIGH
             )
-        }
-
-        if (permissions.isNotEmpty()) {
-            requestPermissions(
-                permissions.toTypedArray(),
-                PERMISSION_REQUEST
-            )
+        )
+        if (Build.VERSION.SDK_INT >= 31) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERMISSION_REQUEST)
         }
     }
 
@@ -430,7 +417,8 @@ class MainActivity : Activity() {
         statusText.text =
             "Application: Ready\n" +
                 "Notification monitoring: " +
-                if (connected) "Connected" else "Not connected"
+                (if (connected) "Connected" else "Not connected") +
+                "\n\n" + prefs.getString("log", "")
 
         automationText.text =
             if (enabled) "Reminders enabled" else "Reminders disabled"

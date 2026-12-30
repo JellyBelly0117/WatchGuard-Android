@@ -48,6 +48,8 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 settings.edit()
                     .putLong(SYNC_UNTIL, 0L)
                     .apply()
+
+                BluetoothUserPrompt.resetPromptState(context)
             }
         }
 

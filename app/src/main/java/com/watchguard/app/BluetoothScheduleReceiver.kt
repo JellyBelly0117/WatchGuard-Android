@@ -32,6 +32,9 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
             if (enabled) {
                 scheduleNext(context)
+
+                // Immediately apply the Bluetooth policy.
+                BluetoothPolicy.applyPolicy(context)
             } else {
                 cancel(context, ACTION_SYNC_ON)
                 cancel(context, ACTION_SYNC_OFF)
@@ -68,8 +71,10 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
             action: String,
             time: Long
         ) {
-            val intent = Intent(context, BluetoothScheduleReceiver::class.java)
-                .setAction(action)
+            val intent = Intent(
+                context,
+                BluetoothScheduleReceiver::class.java
+            ).setAction(action)
 
             val pending = PendingIntent.getBroadcast(
                 context,
@@ -113,8 +118,10 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
         }
 
         private fun cancel(context: Context, action: String) {
-            val intent = Intent(context, BluetoothScheduleReceiver::class.java)
-                .setAction(action)
+            val intent = Intent(
+                context,
+                BluetoothScheduleReceiver::class.java
+            ).setAction(action)
 
             val pending = PendingIntent.getBroadcast(
                 context,
@@ -135,6 +142,7 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+
             Intent.ACTION_BOOT_COMPLETED -> {
                 BluetoothPolicy.applyPolicy(context)
                 scheduleNext(context)

@@ -1,29 +1,79 @@
 package com.watchguard.app
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+
+    private lateinit var statusText: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 48)
+            setPadding(40, 60, 40, 40)
         }
-        fun line(value: String, size: Float = 18f) {
-            layout.addView(TextView(this).apply {
-                text = value
-                textSize = size
-                setPadding(0, 0, 0, 24)
-            })
+
+        val heading = TextView(this).apply {
+            text = "WatchGuard"
+            textSize = 28f
         }
-        line("WatchGuard", 30f)
-        line("Connect prototype · build 0.1")
-        line("This is a starter shell only.")
-        line("Bluetooth scheduling, OTP notification tracking, sleep detection and Finance integrations are not yet implemented.")
-        line("Android restricts ordinary apps from silently enabling or disabling Bluetooth on modern Android versions.")
+
+        statusText = TextView(this).apply {
+            textSize = 16f
+            text = "Notification monitoring is not yet connected."
+            setPadding(0, 30, 0, 30)
+        }
+
+        val enableButton = Button(this).apply {
+            text = "Enable notification access"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+
+        val refreshButton = Button(this).apply {
+            text = "Refresh status"
+            setOnClickListener {
+                refreshStatus()
+            }
+        }
+
+        val bluetoothButton = Button(this).apply {
+            text = "Open Bluetooth settings"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+        }
+
+        layout.addView(heading)
+        layout.addView(statusText)
+        layout.addView(enableButton)
+        layout.addView(refreshButton)
+        layout.addView(bluetoothButton)
+
         setContentView(layout)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        val count = WatchGuardNotificationListener.activeNotificationCount
+        val otpCount = WatchGuardNotificationListener.possibleOtpCount
+
+        statusText.text =
+            "Active notifications: $count\n" +
+            "Possible OTP notifications: $otpCount\n\n" +
+            "Notification monitoring status: " +
+            if (WatchGuardNotificationListener.isConnected) "Connected" else "Not connected"
     }
 }

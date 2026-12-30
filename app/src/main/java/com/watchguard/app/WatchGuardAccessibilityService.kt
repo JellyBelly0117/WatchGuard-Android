@@ -25,21 +25,24 @@ class WatchGuardAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        processRequest()
     }
 
-    override fun onInterrupt() {
-    }
+    override fun onInterrupt() {}
 
     override fun onDestroy() {
-        if (instance === this) {
-            instance = null
-        }
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
+    fun requestBluetoothState(enabled: Boolean) {
+        requestedBluetoothState = enabled
+        processRequest()
+    }
+
     private fun processRequest() {
-        val desiredState = requestedBluetoothState ?: return
+        val desired = requestedBluetoothState ?: return
+
+        if (instance !== this) return
 
         requestedBluetoothState = null
 
@@ -48,41 +51,68 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         handler.postDelayed({
             val root = rootInActiveWindow ?: return@postDelayed
 
-            val candidates = findBluetoothNodes(root)
+            val tile = findBluetoothTile(root)
+                ?: return@postDelayed
 
-            val bluetoothNode = candidates.firstOrNull {
-                it.isClickable && it.isVisibleToUser
-            }
+            val current = readBluetoothState(tile)
+                ?: return@postDelayed
 
-            if (bluetoothNode != null) {
-                bluetoothNode.performAction(
+            // Never toggle unless the current state is known.
+            if (current != desired && tile.isClickable) {
+                tile.performAction(
                     AccessibilityNodeInfo.ACTION_CLICK
                 )
             }
-        }, 1000)
+        }, 1200)
     }
 
-    private fun findBluetoothNodes(
+    private fun findBluetoothTile(
         node: AccessibilityNodeInfo
-    ): List<AccessibilityNodeInfo> {
+    ): AccessibilityNodeInfo? {
 
-        val results = mutableListOf<AccessibilityNodeInfo>()
+        val description =
+            node.contentDescription?.toString()?.lowercase() ?: ""
 
-        val text = buildString {
-            append(node.text ?: "")
-            append(" ")
-            append(node.contentDescription ?: "")
-        }.lowercase()
+        val text = node.text?.toString()?.lowercase() ?: ""
 
-        if (text.contains("bluetooth") || text.contains("bt")) {
-            results.add(node)
+        if (
+            (description.contains("bluetooth") ||
+             text.contains("bluetooth")) &&
+            node.isVisibleToUser
+        ) {
+            return node
         }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            results.addAll(findBluetoothNodes(child))
+            val result = findBluetoothTile(child)
+            if (result != null) return result
         }
 
-        return results
+        return null
+    }
+
+    private fun readBluetoothState(
+        node: AccessibilityNodeInfo
+    ): Boolean? {
+
+        val state = node.stateDescription
+            ?.toString()
+            ?.lowercase()
+            ?: ""
+
+        if (state.contains("on") || state.contains("connected")) {
+            return true
+        }
+
+        if (state.contains("off") || state.contains("disconnected")) {
+            return false
+        }
+
+        if (node.isCheckable) {
+            return node.isChecked
+        }
+
+        return null
     }
 }

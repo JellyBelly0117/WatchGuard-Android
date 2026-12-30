@@ -1,8 +1,10 @@
 
 package com.watchguard.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Build
 import android.provider.Settings
@@ -15,8 +17,14 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var automationText: TextView
 
+    companion object {
+        private const val NOTIFICATION_PERMISSION_REQUEST = 1001
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        requestNotificationPermission()
 
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
@@ -87,7 +95,9 @@ class MainActivity : Activity() {
         val enableButton = Button(this).apply {
             text = "Enable Bluetooth automation"
             setOnClickListener {
-                BluetoothScheduleReceiver.setEnabled(this@MainActivity, true)
+                BluetoothScheduleReceiver.setEnabled(
+                    this@MainActivity, true
+                )
                 refreshStatus()
             }
         }
@@ -95,7 +105,9 @@ class MainActivity : Activity() {
         val disableButton = Button(this).apply {
             text = "Disable Bluetooth automation"
             setOnClickListener {
-                BluetoothScheduleReceiver.setEnabled(this@MainActivity, false)
+                BluetoothScheduleReceiver.setEnabled(
+                    this@MainActivity, false
+                )
                 refreshStatus()
             }
         }
@@ -108,7 +120,9 @@ class MainActivity : Activity() {
         val bluetoothButton = Button(this).apply {
             text = "Open Bluetooth settings"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                startActivity(
+                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                )
             }
         }
 
@@ -127,15 +141,36 @@ class MainActivity : Activity() {
         layout.requestApplyInsets()
     }
 
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+
+            if (
+                checkSelfPermission(
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    NOTIFICATION_PERMISSION_REQUEST
+                )
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshStatus()
     }
 
     private fun refreshStatus() {
-        val count = WatchGuardNotificationListener.activeNotificationCount
-        val otpCount = WatchGuardNotificationListener.possibleOtpCount
-        val enabled = BluetoothScheduleReceiver.isEnabled(this)
+        val count =
+            WatchGuardNotificationListener.activeNotificationCount
+
+        val otpCount =
+            WatchGuardNotificationListener.possibleOtpCount
+
+        val enabled =
+            BluetoothScheduleReceiver.isEnabled(this)
 
         statusText.text =
             "Active notifications: $count\n" +

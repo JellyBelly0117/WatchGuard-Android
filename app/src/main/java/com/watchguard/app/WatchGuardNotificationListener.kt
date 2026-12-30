@@ -1,9 +1,10 @@
+
 package com.watchguard.app
 
-import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
 import android.app.Notification
 import android.os.Bundle
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 
 class WatchGuardNotificationListener : NotificationListenerService() {
 
@@ -30,36 +31,37 @@ class WatchGuardNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (isPossibleOtp(sbn.notification.extras)) {
-            BluetoothPolicy.addOtp(applicationContext, sbn.key)
-        }
-
         refreshNotifications()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        BluetoothPolicy.removeOtp(applicationContext, sbn.key)
         refreshNotifications()
     }
 
     private fun refreshNotifications() {
         try {
-            val notifications = activeNotifications ?: emptyArray()
+            val notifications =
+                activeNotifications ?: emptyArray()
+
             val otpKeys = notifications
                 .filter { isPossibleOtp(it.notification.extras) }
                 .map { it.key }
                 .toSet()
 
+            activeNotificationCount = notifications.size
+            possibleOtpCount = otpKeys.size
+
+            // BluetoothPolicy only applies a new policy
+            // when the active OTP set actually changes.
             BluetoothPolicy.replaceOtpKeys(
                 applicationContext,
                 otpKeys
             )
 
-            activeNotificationCount = notifications.size
-            possibleOtpCount = otpKeys.size
-
-        } catch (_: Exception) {
+        } catch (_: SecurityException) {
             // Notification access may temporarily be unavailable.
+        } catch (_: Exception) {
+            // Avoid crashing the notification listener.
         }
     }
 
@@ -67,10 +69,14 @@ class WatchGuardNotificationListener : NotificationListenerService() {
         if (extras == null) return false
 
         val title =
-            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+            extras.getCharSequence(
+                Notification.EXTRA_TITLE
+            )?.toString() ?: ""
 
         val text =
-            extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+            extras.getCharSequence(
+                Notification.EXTRA_TEXT
+            )?.toString() ?: ""
 
         val combined = "$title $text"
 
@@ -79,9 +85,11 @@ class WatchGuardNotificationListener : NotificationListenerService() {
             RegexOption.IGNORE_CASE
         )
 
-        val numericCode = Regex("""\b\d{4,8}\b""")
+        val numericCode = Regex(
+            """\b\d{4,8}\b"""
+        )
 
         return otpKeywords.containsMatchIn(combined) ||
-                numericCode.containsMatchIn(combined)
+            numericCode.containsMatchIn(combined)
     }
 }

@@ -1,3 +1,4 @@
+
 package com.watchguard.app
 
 import android.accessibilityservice.AccessibilityService
@@ -68,23 +69,23 @@ class WatchGuardAccessibilityService : AccessibilityService() {
                 return@postDelayed
             }
 
-            if (tile.isClickable) {
-                val clicked = tile.performAction(
-                    AccessibilityNodeInfo.ACTION_CLICK
-                )
+            val clickableNode = findClickableParent(tile)
+                ?: return@postDelayed
 
-                if (clicked) {
-                    handler.postDelayed({
-                        // Verify the state before clearing the request.
-                        val updated = rootInActiveWindow
-                            ?.let { findBluetoothTile(it) }
-                            ?.let { readBluetoothState(it) }
+            val clicked = clickableNode.performAction(
+                AccessibilityNodeInfo.ACTION_CLICK
+            )
 
-                        if (updated == desired) {
-                            prefs.edit().remove(PENDING).apply()
-                        }
-                    }, 1500)
-                }
+            if (clicked) {
+                handler.postDelayed({
+                    val updated = rootInActiveWindow
+                        ?.let { findBluetoothTile(it) }
+                        ?.let { readBluetoothState(it) }
+
+                    if (updated == desired) {
+                        prefs.edit().remove(PENDING).apply()
+                    }
+                }, 1500)
             }
         }, 1500)
     }
@@ -95,6 +96,7 @@ class WatchGuardAccessibilityService : AccessibilityService() {
 
         val description =
             node.contentDescription?.toString()?.lowercase() ?: ""
+
         val text = node.text?.toString()?.lowercase() ?: ""
 
         if (
@@ -114,22 +116,59 @@ class WatchGuardAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private fun findClickableParent(
+        node: AccessibilityNodeInfo
+    ): AccessibilityNodeInfo? {
+
+        var current: AccessibilityNodeInfo? = node
+        var levels = 0
+
+        while (current != null && levels < 5) {
+            if (current.isClickable && current.isVisibleToUser) {
+                return current
+            }
+
+            current = current.parent
+            levels++
+        }
+
+        return null
+    }
+
     private fun readBluetoothState(
         node: AccessibilityNodeInfo
     ): Boolean? {
+
         val state = node.stateDescription
             ?.toString()
-            ?.lowercase() ?: ""
+            ?.lowercase()
+            ?.trim() ?: ""
 
-        if (state == "on" || state == "enabled" || state == "connected") {
+        if (
+            state == "on" ||
+            state == "enabled" ||
+            state == "connected" ||
+            state.endsWith(", on") ||
+            state.endsWith(" is on") ||
+            state.endsWith(" enabled")
+        ) {
             return true
         }
 
-        if (state == "off" || state == "disabled" || state == "disconnected") {
+        if (
+            state == "off" ||
+            state == "disabled" ||
+            state == "disconnected" ||
+            state.endsWith(", off") ||
+            state.endsWith(" is off") ||
+            state.endsWith(" disabled")
+        ) {
             return false
         }
 
-        if (node.isCheckable) return node.isChecked
+        if (node.isCheckable) {
+            return node.isChecked
+        }
 
         return null
     }

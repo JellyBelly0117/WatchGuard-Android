@@ -1,3 +1,4 @@
+
 package com.watchguard.app
 
 import android.content.BroadcastReceiver
@@ -82,14 +83,32 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
                 Context.ALARM_SERVICE
             ) as AlarmManager
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarm.setAndAllowWhileIdle(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (alarm.canScheduleExactAlarms()) {
+                    alarm.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        time,
+                        pending
+                    )
+                } else {
+                    alarm.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        time,
+                        pending
+                    )
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarm.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     time,
                     pending
                 )
             } else {
-                alarm.set(AlarmManager.RTC_WAKEUP, time, pending)
+                alarm.setExact(
+                    AlarmManager.RTC_WAKEUP,
+                    time,
+                    pending
+                )
             }
         }
 

@@ -41,6 +41,12 @@ class WatchGuardNotificationListener : NotificationListenerService() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_USER_PRESENT) {
                 MissedAlert.seen(applicationContext)
+                // Phone unlocked: the OTP is no longer needed on the watch
+                val settings = getSharedPreferences("watchguard_settings", Context.MODE_PRIVATE)
+                if (settings.getLong("otp_until", 0) > System.currentTimeMillis()) {
+                    BluetoothPolicy.log(applicationContext, "Unlocked: OTP cancelled")
+                    BluetoothPolicy.endOtp(applicationContext)
+                }
                 return
             }
             if (intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {

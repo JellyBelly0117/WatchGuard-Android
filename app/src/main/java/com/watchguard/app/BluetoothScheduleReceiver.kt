@@ -193,6 +193,10 @@ class BluetoothScheduleReceiver : BroadcastReceiver() {
 
             BluetoothPolicy.ACTION_OTP_TIMEOUT -> BluetoothPolicy.endOtp(context)
 
+            MissedAlert.ACTION_CHECK -> MissedAlert.check(context)
+
+            MissedAlert.ACTION_END -> MissedAlert.windowEnd(context)
+
             ACTION_SYNC_ON -> {
                 if (!isEnabled(context)) return
 

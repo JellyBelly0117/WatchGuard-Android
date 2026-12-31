@@ -13,6 +13,7 @@ class WatchGuardNotificationListener : NotificationListenerService() {
 
     companion object {
         @Volatile var isConnected = false
+        @Volatile var instance: WatchGuardNotificationListener? = null
         @Volatile var activeNotificationCount = 0
         @Volatile var possibleOtpCount = 0
 
@@ -38,6 +39,10 @@ class WatchGuardNotificationListener : NotificationListenerService() {
     private val watchReceiver = object : BroadcastReceiver() {
         @Suppress("DEPRECATION")
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_PRESENT) {
+                MissedAlert.seen(applicationContext)
+                return
+            }
             if (intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 // After audio devices (earbuds, speaker, car) disconnect, switch off even if
                 // the user turned Bluetooth on. Sync and OTP windows still keep it on.
@@ -63,7 +68,10 @@ class WatchGuardNotificationListener : NotificationListenerService() {
                 val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                 if (device?.name?.contains("watch", true) == true) {
                     // Give Mi Fitness a moment to reconnect
-                    handler.postDelayed({ BluetoothPolicy.postOtp(applicationContext) }, 5000)
+                    handler.postDelayed({
+                        BluetoothPolicy.postOtp(applicationContext)
+                        MissedAlert.post(applicationContext)
+                    }, 5000)
                 }
             } catch (e: SecurityException) {
                 BluetoothPolicy.log(context, "Allow the Nearby devices permission")
@@ -73,9 +81,11 @@ class WatchGuardNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         isConnected = true
+        instance = this
         if (!registered) {
             val filter = IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED)
             filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            filter.addAction(Intent.ACTION_USER_PRESENT)
             registerReceiver(watchReceiver, filter)
             registered = true
         }
@@ -84,6 +94,7 @@ class WatchGuardNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         isConnected = false
+        instance = null
         if (registered) unregisterReceiver(watchReceiver)
         registered = false
         requestRebind(ComponentName(this, javaClass))
@@ -93,6 +104,7 @@ class WatchGuardNotificationListener : NotificationListenerService() {
         count()
         if (sbn.packageName == packageName) return
         val text = textOf(sbn)
+        MissedAlert.onPosted(applicationContext, sbn, text)
         if (text.contains("Sensitive notification content hidden", true)) {
             BluetoothPolicy.log(this, "Android hid a message: run the adb command")
             return
@@ -106,6 +118,7 @@ class WatchGuardNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         count()
         // Dismissed on the watch or phone
+        if (sbn.packageName == packageName && sbn.id == MissedAlert.ID) MissedAlert.finish(applicationContext)
         if (sbn.packageName == packageName && sbn.id == BluetoothPolicy.OTP_ID) {
             BluetoothPolicy.endOtp(applicationContext)
         }

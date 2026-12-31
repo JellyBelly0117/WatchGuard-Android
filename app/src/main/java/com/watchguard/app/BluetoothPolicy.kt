@@ -70,7 +70,8 @@ object BluetoothPolicy {
     fun applyPolicy(c: Context) {
         val p = prefs(c)
         val want = p.getBoolean("bluetooth_automation_enabled", false) &&
-            (p.getLong("sync_window_until", 0) > now() || p.getLong("otp_until", 0) > now())
+            (p.getLong("sync_window_until", 0) > now() || p.getLong("otp_until", 0) > now() ||
+                p.getLong("missed_until", 0) > now())
         try {
             val bt = c.getSystemService(BluetoothManager::class.java).adapter ?: return
             if (want && !bt.isEnabled) {

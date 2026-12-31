@@ -22,7 +22,7 @@ class WatchGuardNotificationListener : NotificationListenerService() {
             RegexOption.IGNORE_CASE
         )
         private val number = Regex("""(?<![\w.,])(\d{3}[ -]\d{3}|\d{4,8})(?!\w|[.,]\d)""")
-        private val money = Regex("""(rs|inr|₹)\W*$""", RegexOption.IGNORE_CASE)
+        private val money = Regex("""(\brs|\binr|₹)\W*$""", RegexOption.IGNORE_CASE)
 
         fun findOtp(text: String): String? {
             val key = keyword.find(text) ?: return null

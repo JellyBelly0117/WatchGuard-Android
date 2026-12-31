@@ -38,6 +38,27 @@ class WatchGuardNotificationListener : NotificationListenerService() {
     private val watchReceiver = object : BroadcastReceiver() {
         @Suppress("DEPRECATION")
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+                // After audio devices (earbuds, speaker, car) disconnect, switch off even if
+                // the user turned Bluetooth on. Sync and OTP windows still keep it on.
+                @Suppress("DEPRECATION")
+                val gone = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                val audio = try {
+                    gone?.bluetoothClass?.majorDeviceClass == android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO &&
+                        gone.name?.contains("watch", true) != true
+                } catch (e: SecurityException) { false }
+                handler.postDelayed({
+                    val bt = getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+                    if (bt?.isEnabled == true) {
+                        val prefs = getSharedPreferences("watchguard_settings", Context.MODE_PRIVATE)
+                        if (audio && prefs.getBoolean("bluetooth_automation_enabled", false)) {
+                            prefs.edit().putBoolean("turned_on_by_us", true).apply()
+                        }
+                        BluetoothPolicy.applyPolicy(applicationContext)
+                    }
+                }, 5000)
+                return
+            }
             try {
                 val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                 if (device?.name?.contains("watch", true) == true) {
@@ -53,7 +74,9 @@ class WatchGuardNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         isConnected = true
         if (!registered) {
-            registerReceiver(watchReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
+            val filter = IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED)
+            filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            registerReceiver(watchReceiver, filter)
             registered = true
         }
         count()

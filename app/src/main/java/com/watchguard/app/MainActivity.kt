@@ -112,7 +112,7 @@ class MainActivity : Activity() {
         }
 
         val heading = createText(
-            "WatchGuard",
+            "Nudge",
             29f,
             Color.rgb(25, 35, 55),
             true
@@ -314,7 +314,7 @@ class MainActivity : Activity() {
             BluetoothScheduleReceiver.setEnabled(this, false)
 
             resultText.text =
-                "All scheduled WatchGuard reminders have been stopped. " +
+                "All scheduled Nudge reminders have been stopped. " +
                     "Check Bluetooth manually."
 
             refreshStatus()

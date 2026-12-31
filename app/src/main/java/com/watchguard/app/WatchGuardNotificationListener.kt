@@ -79,7 +79,10 @@ class WatchGuardNotificationListener : NotificationListenerService() {
         }
     }
 
+    private fun killed() = getSharedPreferences("watchguard_settings", Context.MODE_PRIVATE).getBoolean("killed", false)
+
     override fun onListenerConnected() {
+        if (killed()) { requestUnbind(); return }
         isConnected = true
         instance = this
         if (!registered) {
@@ -97,10 +100,11 @@ class WatchGuardNotificationListener : NotificationListenerService() {
         instance = null
         if (registered) unregisterReceiver(watchReceiver)
         registered = false
-        requestRebind(ComponentName(this, javaClass))
+        if (!killed()) requestRebind(ComponentName(this, javaClass))
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (killed()) return
         count()
         if (sbn.packageName == packageName) return
         val text = textOf(sbn)

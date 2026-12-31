@@ -1,10 +1,13 @@
 package com.watchguard.app
 
+import android.annotation.SuppressLint
 import android.app.*
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.StatusBarNotification
 
 object MissedAlert {
@@ -36,6 +39,7 @@ object MissedAlert {
     fun onPosted(c: Context, sbn: StatusBarNotification, text: String) {
         val p = prefs(c)
         if (!p.getBoolean("bluetooth_automation_enabled", false) || inUse(c) || label(sbn) == null) return
+        if (WatchGuardNotificationListener.findOtp(text) != null) return // OTP flow handles it
         val test = text.contains("watchtest", true)
         val due = now() + if (test) 2 * MIN else 10 * MIN
         val pending = p.getLong("missed_due", 0)
@@ -48,20 +52,50 @@ object MissedAlert {
     fun check(c: Context) {
         if (!prefs(c).getBoolean("bluetooth_automation_enabled", false) || inUse(c)) return
         val active = try { WatchGuardNotificationListener.instance?.activeNotifications } catch (e: Exception) { null } ?: return
-        val summary = active.mapNotNull { label(it) }.groupingBy { it }.eachCount()
+        if (prefs(c).getLong("otp_until", 0) > now()) { // an OTP is in progress: go after it
+            val later = now() + 2 * MIN
+            prefs(c).edit().putLong("missed_due", later).apply()
+            alarm(c, ACTION_CHECK, later)
+            return
+        }
+        val summary = active.filterNot { isOtp(it) }.mapNotNull { label(it) }.groupingBy { it }.eachCount()
             .entries.joinToString(", ") { "${it.key} (${it.value})" }
         if (summary.isEmpty()) return
         val on = c.getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true
         prefs(c).edit().putString("missed_text", summary).putBoolean("missed_sent", false)
-            .putLong("missed_until", now() + 2 * MIN).apply()
-        alarm(c, ACTION_END, now() + 2 * MIN)
+            .putLong("missed_until", now() + 3 * MIN).apply()
+        alarm(c, ACTION_END, now() + 3 * MIN)
         BluetoothPolicy.applyPolicy(c)
-        if (on) post(c) // otherwise posted when the watch connects
+        // Send only once the watch is connected. If that cannot be read, keep the old behaviour.
+        if (watchConnected(c) == null && on) post(c) else waitForWatch(c, 11)
+    }
+
+    private fun isOtp(sbn: StatusBarNotification): Boolean {
+        val e = sbn.notification.extras
+        val text = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
+            .joinToString(" ") { e.getCharSequence(it)?.toString() ?: "" }
+        return WatchGuardNotificationListener.findOtp(text) != null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun watchConnected(c: Context): Boolean? = try {
+        c.getSystemService(BluetoothManager::class.java).adapter?.bondedDevices
+            ?.filter { it.name?.contains("watch", true) == true }
+            ?.any { it.javaClass.getMethod("isConnected").invoke(it) as Boolean }
+    } catch (e: Exception) { null }
+
+    /** Checks every 15 seconds, in case the "watch connected" event is missed. */
+    private fun waitForWatch(c: Context, left: Int) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            val p = prefs(c)
+            if (p.getLong("missed_until", 0) < now() || p.getBoolean("missed_sent", false)) return@postDelayed
+            if (watchConnected(c) == true) post(c) else if (left > 0) waitForWatch(c, left - 1)
+        }, 15_000)
     }
 
     fun post(c: Context) {
         val p = prefs(c)
-        if (p.getLong("missed_until", 0) < now()) return
+        if (p.getLong("missed_until", 0) < now() || p.getBoolean("missed_sent", false)) return
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(BluetoothPolicy.CHANNEL, "OTP for watch", NotificationManager.IMPORTANCE_HIGH))
         nm.notify(ID, Notification.Builder(c, BluetoothPolicy.CHANNEL)
@@ -72,17 +106,19 @@ object MissedAlert {
         BluetoothPolicy.log(c, "Missed summary sent")
     }
 
-    /** Two minutes are up: switch off, and retry later if the watch never connected. */
+    /** Three minutes are up: switch off, and retry later if the watch never connected. */
     fun windowEnd(c: Context) {
         val p = prefs(c)
         val sent = p.getBoolean("missed_sent", false)
         finish(c)
         val tries = p.getInt("missed_tries", 0)
-        if (!sent && tries < 3) {
-            val due = now() + 30 * MIN
+        // Retry until unlocked. A newer message may have set its own timer: keep that one.
+        if (!sent && p.getLong("missed_due", 0) <= now()) {
+            val mins = if (tries < 10) 5 else 30
+            val due = now() + mins * MIN
             p.edit().putLong("missed_due", due).putInt("missed_tries", tries + 1).apply()
             alarm(c, ACTION_CHECK, due)
-            BluetoothPolicy.log(c, "Watch not nearby, retrying in 30 min")
+            BluetoothPolicy.log(c, "Watch not connected, retrying in $mins min")
         }
     }
 

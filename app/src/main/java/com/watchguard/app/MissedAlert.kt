@@ -40,6 +40,7 @@ object MissedAlert {
         val p = prefs(c)
         if (!p.getBoolean("bluetooth_automation_enabled", false) || inUse(c) || label(sbn) == null) return
         if (WatchGuardNotificationListener.findOtp(text) != null) return // OTP flow handles it
+        p.edit().putStringSet("missed_keys", p.getStringSet("missed_keys", emptySet()).orEmpty() + sbn.key).apply()
         val test = text.contains("watchtest", true)
         val due = now() + if (test) 2 * MIN else 10 * MIN
         val pending = p.getLong("missed_due", 0)
@@ -58,9 +59,12 @@ object MissedAlert {
             alarm(c, ACTION_CHECK, later)
             return
         }
-        val summary = active.filterNot { isOtp(it) }.mapNotNull { label(it) }.groupingBy { it }.eachCount()
+        val summary = active.filter { !isOtp(it) || it.key in prefs(c).getStringSet("missed_keys", emptySet()).orEmpty() }.mapNotNull { label(it) }.groupingBy { it }.eachCount()
             .entries.joinToString(", ") { "${it.key} (${it.value})" }
-        if (summary.isEmpty()) return
+        if (summary.isEmpty()) {
+            BluetoothPolicy.log(c, "Missed check: nothing left to report")
+            return
+        }
         val on = c.getSystemService(BluetoothManager::class.java).adapter?.isEnabled == true
         prefs(c).edit().putString("missed_text", summary).putBoolean("missed_sent", false)
             .putLong("missed_until", now() + 3 * MIN).apply()
@@ -132,7 +136,7 @@ object MissedAlert {
         val am = c.getSystemService(AlarmManager::class.java)
         am.cancel(intent(c, ACTION_CHECK))
         am.cancel(intent(c, ACTION_END))
-        prefs(c).edit().putLong("missed_due", 0).apply()
+        prefs(c).edit().putLong("missed_due", 0).remove("missed_keys").apply()
         c.getSystemService(NotificationManager::class.java).cancel(ID)
         finish(c)
     }
